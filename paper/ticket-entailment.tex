@@ -1,37 +1,26 @@
-% Build with Tectonic 0.17.0. See README.md for the reproducible command.
-% All bibliography entries, notation and figures are in this file.
+% Single-file source. Reproduce the PDF with the command in README.md.
 \documentclass[11pt,a4paper]{article}
-\usepackage[left=26mm,right=26mm,top=25mm,bottom=25mm,headheight=23pt,headsep=8mm,footskip=12mm]{geometry}
-\usepackage{lmodern,amsmath,amssymb,booktabs,xcolor,fancyhdr}
-\usepackage[unicode,colorlinks=true]{hyperref}
-\definecolor{ink}{HTML}{172F40}
-\definecolor{sea}{HTML}{006962}
-\definecolor{mute}{HTML}{496273}
-\definecolor{line}{HTML}{A9C6C1}
+\usepackage[margin=30mm]{geometry}
+\usepackage{lmodern,amsmath,amssymb,amsthm,booktabs}
+\usepackage{unicode-math}
+\setmathfont{latinmodern-math.otf}
+\usepackage[expansion=false]{microtype}
+\usepackage[unicode,hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
 \hypersetup{pdftitle={Deciding implicational ticket entailment in Lean 4},
- pdfauthor={TLCA 2 project},pdfsubject={Normal proofs, sharp subsequence tests and finite-state constraints},
- linkcolor=sea,citecolor=sea,urlcolor=sea}
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\sffamily\small\color{sea}\bfseries TLCA 2\quad\textmd{Ticket entailment}}
-\fancyhead[R]{\sffamily\small\color{mute}\nouppercase{\rightmark}}
-\fancyfoot[L]{\sffamily\footnotesize\color{mute}Lean 4.33.1\qquad 13 December 2026}
-\fancyfoot[R]{\sffamily\small\bfseries\color{sea}\thepage}
-\renewcommand{\headrule}{\hbox to\headwidth{\color{line}\leaders\hrule height 0.5pt\hfill}}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{5pt plus 0.6pt minus 0.5pt}
-\setlength{\emergencystretch}{1.4em}
-\setlength{\abovedisplayskip}{7pt}
-\setlength{\belowdisplayskip}{7pt}
-\linespread{1.065}
+ pdfauthor={TLCA 2 project},
+ pdfsubject={Normal proofs, complexity and finiteness of inhabitants}}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{example}{Example}
+\newcommand{\revision}{359f82c30f30b0d8f445251a56249062bdac2f1c}
+\newcommand{\decl}[3]{\href{\repo/blob/\revision/Ticket/#1.lean\#L#2}{\code{#3}}}
+\setlength{\emergencystretch}{1.5em}
 \raggedbottom
-\newcommand{\partpage}[2]{\clearpage\markright{#1}\section{#2}}
-\newcommand{\lead}[1]{\par\smallskip{\sffamily\bfseries\color{ink}#1}\par\nobreak\vspace{-2pt}}
-\newcommand{\claim}[1]{\textcolor{sea}{\sffamily\bfseries #1}\enspace}
-\newcommand{\proof}{\textit{Proof.}\enspace}
-\newcommand{\done}{\unskip\nobreak\hfill\(\square\)}
 \newcommand{\code}[1]{{\small\ttfamily\detokenize{#1}}}
-\newcommand{\anchorline}[1]{\par\vfill{\color{line}\hrule}\vspace{4pt}{\small\color{mute}\sffamily Lean\quad #1\par}}
 \newcommand{\arr}{\mathbin{\to}}
 \newcommand{\plain}{\mathsf P}
 \newcommand{\flex}{\mathsf R}
@@ -47,26 +36,31 @@
 \newcommand{\cmerge}[3]{#1\mathbin{\bowtie}#2=#3}
 \newcommand{\rmerge}[3]{#1\mathbin{\bowtie_{\!r}}#2=#3}
 \newcommand{\repo}{https://github.com/mhenglein/TLCA-2-ticket-entailment}
-\begin{document}
-\markright{Decision theorem}
-{\sffamily\color{sea}\small\bfseries RESEARCH PAPER\qquad\textmd{Formal verification and extensions}}\par
-\vspace{5pt}
-{\sffamily\bfseries\color{ink}\fontsize{24}{28}\selectfont
-Deciding implicational ticket\\entailment in Lean 4\par}
-\vspace{2pt}
-{\sffamily\color{mute}TLCA 2 project \quad\textbar\quad 13 December 2026}\par
-\vspace{7pt}
-\claim{Abstract.}
-We verify the known decision theorem for implicational ticket entailment.
-We compute smallest normal proofs under finite-state constraints and
-prove a sharp cutoff for the forest test. Projected proof languages
-are regular through order two and can fail to be regular at order
-three. At order two a quadratic height test decides finiteness.
-Lean checks these results. A separate paper argument gives
-NP-completeness of provability and infinitude through order two.
 
-\lead{The question}
-In TLCA Problem 2, Hindley asks a question attributed to Meyer
+\title{Deciding implicational ticket entailment in Lean 4}
+\author{TLCA 2 project}
+\date{13 December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We verify the decision theorem for implicational ticket entailment
+by replacing normal subproofs through finite labelled forests.
+The replacement preserves finite observations and bounds the size
+of the new proof. This gives minimum witnesses and a sharp subsequence
+cutoff. For each fixed target, the projected proof language is regular
+through order two. Regularity can fail at order three. Through order two, provability
+and infinitude of normal inhabitants are NP-complete, and finiteness
+is coNP-complete. We formalize this classification in a bounded
+list-program model and give the bit-machine simulation on paper.
+At any order we decide finiteness under a finite constraint on runs
+of binder types. Two order-three types show both the reach and the
+limit of this method.
+\end{abstract}
+
+\section{Introduction}\label{intro}
+Can one decide derivability from the four ticket schemes?
+Hindley attributes this question to Meyer in TLCA Problem 2
 \cite{tlca}. Formulas are finite trees of numbered atoms and implication.
 Arrows associate to the right. Let \(\mathrm{Prov}(A)\) mean derivability
 from the following schemes by modus ponens alone.
@@ -78,13 +72,14 @@ from the following schemes by modus ponens alone.
 \mathrm W   & (A\arr A\arr B)\arr A\arr B
 \end{array}
 \]
-\claim{Theorem 1.}
+\begin{theorem}\label{thm:1}
 For every formula \(A\), \code{decideTicket} terminates. It returns true
 exactly when \(\mathrm{Prov}(A)\), equivalently when some closed application
 term built from \(\mathrm B,\mathrm B',\mathrm I,\mathrm W\) has simple type \(A\).
 The false answer excludes every such derivation.
+\end{theorem}
 
-\lead{A first example}
+\begin{example}[Contraction and missing hypotheses]
 For \(f:A\arr A\arr B\) and \(x:A\), consider \(f\,x\,x\).
 Write contexts newest first. The first application uses \([f]\) and
 \([x]\), together covering \([x,f]\). The second uses \([x,f]\) and
@@ -93,15 +88,30 @@ that position. Abstract \(x\), then \(f\), to obtain W.
 A proof of \(p\arr q\arr p\) would have to use both atomic
 hypotheses in a normal proof of \(p\). Neither can take an argument.
 A variable alone uses only one position, even when \(p=q\).
+\end{example}
 
-\lead{Provenance}
-We follow Padovani's normal-inhabitant approach \cite{padovani}.
-The distinction between a difficulty in a sequent reconstruction and
-the decision theorem itself is discussed on page~\pageref{history}.
+Padovani proved decidability \cite{padovani}. We give a Lean proof of the
+connection to the schemes, termination and both answers. The key to termination is to
+record exactly which hypotheses a subproof uses. A repeated goal need
+not have the same hypotheses. We exclude a branch when a finite test on forests guarantees that
+any current proof could be moved to some earlier goal without
+increasing size.
 
-\anchorline{\code{Ticket.ticket_iff}, \code{negative_iff}, \code{combinators_iff}, \code{decision}}
+The same replacement gives a minimum proof subject to a finite tree
+automaton (\cref{thm:5}). Regularity of the full proof language has a
+different boundary (\cref{thm:9}). To decide finiteness we first exploit bounded contexts, then allow
+unbounded runs of equal types. The distinction between a short proof and a short certificate
+drives the complexity result (\cref{thm:13}). For higher orders our
+main results are a decision procedure for restricted proofs, a
+sufficient condition for removing the restriction, and a type on which
+no finite choice of the restriction settles finiteness
+(\cref{thm:14,thm:15,thm:16}).
 
-\partpage{Exact contexts}{Exact contexts and normalization}
+We follow Padovani's normal-inhabitant approach. In \cref{history}
+we distinguish the decision theorem from a difficulty in a separate
+sequent reconstruction.
+
+\section{Exact contexts and normalization}\label{contexts}
 A context is a word of types. Equal letters at different positions
 represent different used variables. A cover \(\cmerge{l}{r}{z}\) assigns
 every position of \(z\) to the left, the right, or both. The two
@@ -113,20 +123,19 @@ A neutral proof \(\neut(z,B)\) starts from a variable and may take
 arguments. A normal proof \(\nf(z,B)\) is neutral or an abstraction.
 Each displayed rule costs one node, including the change of mode.
 \[
-\frac{}{\neut([A],A)}
-\qquad
-\frac{\neut(l,A\arr B)\quad \nf(r,A)\quad \rmerge{l}{r}{z}}
-     {\neut(z,B)}
-\qquad
-\frac{\neut(z,B)}{\nf(z,B)}
-\qquad
-\frac{\nf(Az,B)}{\nf(z,A\arr B)}
+\begin{gathered}
+ \dfrac{}{\neut([A],A)} \qquad
+ \dfrac{\neut(z,B)}{\nf(z,B)} \qquad
+ \dfrac{\nf(Az,B)}{\nf(z,A\arr B)}
+ \\[6pt]
+ \dfrac{\neut(l,A\arr B)\qquad\nf(r,A)\qquad\rmerge{l}{r}{z}}{\neut(z,B)}
+\end{gathered}
 \]
 Here \(Az\) prepends a letter. A closed proof has context \(\eps\).
 The two modes prevent a function introduced by abstraction from heading
 an application. This is the normal calculus used for all size claims.
 
-\lead{From normal proofs to the schemes}
+\subsection{From normal proofs to the schemes}
 Close a sequent by discharging its context head first. I handles a
 variable. Abstraction already has the required closure. For application,
 induct on the combined context. Use modus ponens at length zero.
@@ -142,7 +151,7 @@ letter use B$'$ on the right input and apply the right-only calculation
 to the copy on the left. This yields \(C\arr C\arr B\) under the tails.
 Apply W there to identify the two copies.
 
-\lead{From the schemes to normal proofs}
+\subsection{From the schemes to normal proofs}
 Each scheme has a closed normal proof. For modus ponens normalize a cut
 of argument type \(D\) under a right cover. Induct on the size of \(D\).
 A neutral function takes an argument directly. For an abstraction
@@ -162,9 +171,8 @@ requires a new cut at the strictly smaller \(X\). Its result \(Y\)
 still satisfies the bound. This proves closure under modus ponens.
 Labelling axioms by combinators and modus ponens by application proves
 the term equivalence, with erasure for the converse.
-\anchorline{\code{NF.sound}, \code{RMerge.replace}, \code{cut}, \code{Prov.normal}, \code{prov_iff_has}}
 
-\partpage{Replacement}{Forests and a replacement lemma}
+\section{Forests and a replacement lemma}\label{forests}
 Fix the finite set \(S\) of subformulas of the input. A neutral result
 lies on the right spine of a used variable type, obtained by removing
 zero or more leading arguments. An application therefore chooses its
@@ -172,7 +180,7 @@ argument type from a subformula. Reading abstraction backwards introduces
 only a subformula. Starting at a closed goal, all rule choices at each
 goal are finite, and every type stays in \(S\).
 
-\lead{Two ways to read a forest}
+\paragraph{Two ways to read a forest.}
 A forest is an arbitrary finite expression built with the following
 constructors. A plain reading is written \(\plain(F,w)\).
 \begin{center}
@@ -193,13 +201,14 @@ subtree, possibly the root itself. Read its two children flexibly and
 take a right cover. Call this choice a jump. Plain readings are flexible.
 A forest need not be the image of a typed proof.
 
-\claim{Replacement lemma.}
+\begin{lemma}[Replacement]\label{lem:replacement}
 Suppose the context and result of a proof of size \(n\) are over \(S\).
 There is a forest over \(S\) reading that context plainly.
 Every flexible reading of this forest is the context of a proof of
 the same mode and result type with at most \(n\) nodes.
+\end{lemma}
 
-\proof
+\begin{proof}
 In addition, keep a justification for every application occurrence.
 Flexible readings of its two children under a right cover must yield
 a neutral proof of the labelled conclusion within the size bound.
@@ -220,10 +229,10 @@ Every flexible reading of the remainder lifts to one of the original
 by restoring the letter with the old assignments. In particular the
 right child again has the required first position at a restored
 application. Retained application occurrences keep their justifications.
-Abstract the restored letter to finish the proof.\done
-\anchorline{\code{NF.head}, \code{Goal.breakdown}, \code{discharge}, \code{NF.witness}}
+Abstract the restored letter to finish the proof.
+\end{proof}
 
-\partpage{Short tests}{Fitting a reading inside another word}
+\subsection{Fitting a reading inside another word}
 Write \(u\sq w\) when \(u\) is a subsequence of \(w\), with gaps allowed.
 A word is \emph{reduced} if consecutive letters differ. The restriction
 applies to the selected letters. Thus \(aba\) counts as a test, whereas
@@ -236,7 +245,7 @@ the subsequence \(aa\) does not. Set
 Fix a list \(T\) of \(m\) application labels. The following lemma places
 no restriction on leaf labels. For termination take \(T=S\).
 
-\claim{Fitting lemma.}
+\begin{lemma}[Fitting]\label{lem:fitting}
 If the application labels of \(F\) are in \(T\), then
 \[
  \plain(F,w)\ \land\ \T_{m+1}(w,v)
@@ -245,8 +254,9 @@ If the application labels of \(F\) are in \(T\), then
 \]
 The conclusion can leave positions of \(v\) unused. This is important
 when other branches already cover those positions.
+\end{lemma}
 
-\lead{Keeping the first position}
+\paragraph{Keeping the first position.}
 Call the conclusion at bound \(k\) weak fitting. Suppose it holds for all
 forests over a fixed list. Structural induction gives a stronger form
 at the same bound,
@@ -262,8 +272,7 @@ child because its reading is a subsequence of the parent reading.
 Unite their selected positions. The distinguished side supplies the
 first letter even when both use it. The leaf case is immediate.
 
-\lead{Why adjacent repeats can be dropped}
-\proof
+\begin{proof}[Proof of \cref{lem:fitting}]
 Induct on \(m\), then on the forest. The empty forest is immediate,
 and a leaf needs one letter. At a parallel pair fit both children
 and unite the selected positions. At an application labelled \(D\),
@@ -281,31 +290,32 @@ the original test fits after the chosen \(a\).
 Remove \(D\) from the label list. By the outer induction fit the right
 child preserving the head and the left one weakly into \(av'\).
 The union gives a right cover inside \(v\). Jump from the original
-root to this occurrence of \(D\).\done
+root to this occurrence of \(D\).
+\end{proof}
 
 For example, \(\T_1(aa,a)\) holds while \(\T_1(a,\eps)\) fails. Removing
 the shared head before testing would lose the option of reusing it.
-\anchorline{\code{Tests.first}, \code{strong_of_weak}, \code{reducedWeak}, \code{weak}}
 
-\partpage{The finiteness argument}{Almost fullness of forest comparison}
+\subsection{Almost fullness of forest comparison}
 Define \(F\preceq G\) by requiring every plain reading of \(F\) to be
 a flexible reading of \(G\) on the \emph{same} word. A relation is
 \emph{almost full} if every infinite sequence has a related pair in
 increasing order of indices. We require no transitivity.
 
-\claim{Forest lemma.}
+\begin{lemma}[Forest comparison]\label{lem:forest}
 On forests over the finite alphabet \(S\), the relation \(\preceq\)
 is almost full.
+\end{lemma}
 
-\lead{Three facts about infinite sequences}
-\textbf{Intersection.} In any infinite sequence under an almost-full
+\subsubsection{Three facts about infinite sequences}
+\emph{Intersection.} In any infinite sequence under an almost-full
 relation some entry has infinitely many later matches. Otherwise choose
 successive entries past all remaining matches of those already chosen.
 This would give a bad sequence, one with no related pair. Repeating
 on just the later matches gives an infinite subsequence homogeneous
 for the first relation. Apply a second almost-full relation there.
 
-\textbf{Minimal bad sequences.} Suppose a match to a child lifts to
+\emph{Minimal bad sequences.} Suppose a match to a child lifts to
 a match to its parent, and children have smaller natural rank. If the
 relation fails to be almost full, choose successively a least-rank
 next entry still allowing a bad continuation. The resulting sequence
@@ -315,13 +325,13 @@ at a child having least parent index \(j\). Prepend the original prefix
 strictly before \(j\). Any mixed match would lift to an original match.
 We have a smaller entry at \(j\) with a bad continuation, a contradiction.
 
-\textbf{Lists.} Subsequence embedding using any almost-full relation is
+\emph{Lists.} Subsequence embedding using any almost-full relation is
 almost full on finite lists. Take the tail as child in the preceding
 argument. No entry of a bad sequence can be empty. Intersect matches
 on heads and tails to obtain a match of lists. This is the form of
 Higman's lemma used here.
 
-\lead{Proof of the forest lemma}
+\begin{proof}[Proof of \cref{lem:forest}]
 Flatten only empty forests and parallel pairs to lists of roots.
 Record the reduced subsequences through length \(\abs{S}+1\) of a word
 as its profile. Record for each forest the set of profiles of all
@@ -338,18 +348,18 @@ reading inside \(w\). Keep only its unmatched projections. Sharing
 positions with the matched roots leaves the union exactly \(w\).
 
 For roots, relax comparison to allow a match at any application with
-the required root label inside the later tree. Give a left leaf every
-match. With equal root labels and constructors this implies ordinary
+the required root label inside the later tree. Let a leaf on the left
+match every root. With equal root labels and constructors this implies ordinary
 comparison by a jump or identical leaves. The relaxed relation lifts
 from any component of either child to its parent. Rank by node count.
 In a minimal bad sequence the component children are almost full.
 Intersect with root-label equality and apply the forest argument to
 both child lists. Intersect again with root-label equality. This gives
 a match already at the roots, a contradiction. Apply the list argument
-once more to all forests.\done
-\anchorline{\code{AF.inter}, \code{AF.higman}, \code{padSpan}, \code{afForest}}
+once more to all forests.
+\end{proof}
 
-\partpage{Decision procedure}{The branch test and the decision proof}
+\subsection{The branch test and the decision proof}
 Record every earlier goal on a branch. For the new goal with context
 \(w\), let \(H\) be the finite list of earlier contexts with the same
 mode and result type. Require the result type to belong to \(S\).
@@ -361,7 +371,7 @@ The remaining test is the existence of a \emph{separator},
 The test asks about arbitrary finite forests. It needs no proof of the
 current goal. Every word read by such a forest is over \(S\).
 
-\lead{Deciding separation}
+\paragraph{Deciding separation.}
 On all subsequences of \(w\) and the words in \(H\), store the Boolean
 answers for plain and flexible reading. In addition, for every \(D\in S\)
 store whether an application labelled \(D\) anywhere in the forest
@@ -375,10 +385,10 @@ binary constructors to existing representatives. Return success if any
 candidate separates. Otherwise add a representative of one unseen
 table. Each addition strictly decreases the finite number of missing
 Boolean tables. If no addition is possible, induction on forests shows
-that every table is represented. Failure is then conclusive. Section~\ref{short}
+that every table is represented. Failure is then conclusive. \cref{short}
 gives a way to avoid tables for short contexts.
 
-\lead{Proof of Theorem 1}
+\begin{proof}[Proof of \cref{thm:1}]
 \textbf{Termination.} An infinite allowed branch would give one
 separating forest per goal. Intersect forest comparison with equality
 of mode and type, a finite test. An earlier and a later position satisfy
@@ -391,7 +401,7 @@ extensions given by actual proof rules.
 \textbf{Soundness.} When the branch test succeeds, try the finite rule
 list. A rule succeeds when all its premises succeed. Induct on the
 well-founded relation to reassemble a normal proof from these successes.
-The translation on page~2 gives a Hilbert derivation at the root.
+The translation in \cref{contexts} gives a Hilbert derivation at the root.
 
 \textbf{Completeness.} Suppose a goal has a proof of size \(n\), and
 every proof of every ancestor has size strictly greater than \(n\).
@@ -400,20 +410,21 @@ produce an ancestor proof of size at most \(n\). Choose a smallest proof
 of the goal. Each premise of its first rule has a proof smaller than
 every proof of the current goal and of every older goal. The induction
 hypothesis applies with the extended history. The root has no ancestors.
-Normalization now gives the result for every Hilbert derivation.\done
-\anchorline{\code{key_eq}, \code{saturate}, \code{noPath}, \code{termination}, \code{search_sound}, \code{search_complete}}
+Normalization now gives the result for every Hilbert derivation.
+\end{proof}
 
-\partpage{Two sharp bounds}{Short contexts and sharp bounds}\label{short}
+\section{Short contexts and sharp bounds}\label{short}
 A \emph{squeeze} of \(w\) shortens each maximal run of equal letters
 to a positive length at most its original length. It preserves run
 order. Thus \(aabba\) can become \(aba\), but \(aba\) cannot become \(ba\).
 
-\claim{Theorem 2.}
+\begin{theorem}\label{thm:2}
 Let \(w\) be over an alphabet \(S\) of \(m\) distinct letters. If
 \(\abs{w}\le m+1\), a separator exists exactly when \(H\) contains
 no squeeze of \(w\). The obstruction works at every length.
+\end{theorem}
 
-\proof
+\begin{proof}
 When two adjacent equal positions merge, assign the merged position
 to the union of their sides. Each child retains its projection or merges
 two adjacent copies. The first position still goes to the right when
@@ -425,24 +436,27 @@ forest or a leaf for lengths zero and one. There is one label per gap.
 No deeper occurrence of the label permits a jump. The right leaf forces
 the first position. The tail either follows or shares it. These are
 exactly the choices of a squeeze. The chain reads the original plainly
-and avoids all forbidden words at once.\done
+and avoids all forbidden words at once.
+\end{proof}
 
 For longer contexts the program can still reject a squeeze. It next
 tries the parallel forest of leaves spelling the requested word. This
 reads the word plainly. If it fails to separate, use the general tables.
 
-\lead{A converse to fitting}
-\claim{Theorem 3.}
+\subsection{A converse to fitting}
+\begin{theorem}\label{thm:3}
 Fix \(m\) distinct application labels, allowing arbitrary leaf letters.
 For words \(w,v\), the following property is equivalent to \(\T_{m+1}(w,v)\).
 For every forest using only the allowed application labels, if the
 forest reads \(w\) plainly it can read some subsequence of \(v\) flexibly.
+\end{theorem}
 
-\proof
+\begin{proof}
 Sufficiency is the fitting lemma. For a reduced test \(t\sq w\) of
 length at most \(m+1\), put its chain in parallel with leaves spelling
 \(w\). It reads \(w\) plainly by sharing positions. The only squeeze
-of \(t\) is itself. Hence every flexible reading contains \(t\).\done
+of \(t\) is itself. Hence every flexible reading contains \(t\).
+\end{proof}
 
 Let \(A_m\) alternate from \(a\) for \(m+1\) letters and let \(P_m\)
 concatenate \(m\) pairs, switching between \(ba\) and \(ab\), starting
@@ -463,9 +477,8 @@ put one missing test's chain per \(v\) in parallel with the leaves of
 \(w=A_{m+1}\) and forbid all subsequences of \(P_{m+1}\). No squeeze
 is forbidden, yet separation fails. Thus the equivalence can fail at length
 \(m+2\). For \(m=2\) use \(abab\) and the subsequences of \(baabba\).
-\anchorline{\code{short_solution}, \code{transfer_iff}, \code{solution_domain_iff}, \code{Sharp.short_limit}}
 
-\partpage{Certificates}{Computing a smallest normal proof}
+\section{Computing a smallest normal proof}
 A proof of existence can be erased during computation. To return a
 witness we use a separate tree data type \code{Cert}. Each node stores
 a goal, consisting of mode, context and result type. A node has zero,
@@ -492,15 +505,15 @@ child changes mode and its leaf is a variable with context \([p]\).
 The count is for normal sequent proof trees. The corresponding measures
 for Hilbert proofs, combinatory terms and bare lambda syntax are different.
 
-\claim{Theorem 4.}
+\begin{theorem}\label{thm:4}
 For every \(A\), \code{minimumProof} returns no certificate exactly when
 \(\neg\mathrm{Prov}(A)\). If it returns \(c\), the local checker accepts
 \(c\) at \(A\), there is a closed normal proof of exactly \(\abs c\)
 nodes, and every closed normal proof of \(A\) has at least \(\abs c\)
 nodes.
+\end{theorem}
 
-\lead{Validity and size}
-\proof
+\begin{proof}
 Invert the rule list according to the number of children. At a variable
 there is a singleton context matching the conclusion. At a unary node
 the child mode distinguishes abstraction from change of mode. At a
@@ -514,7 +527,7 @@ certificates and add one node. Pick a least-cost success, keeping a
 successful input when there is a tie. Induction proves that the result
 has the requested root and satisfies the local checks.
 
-\lead{Why pruning preserves the minimum}
+\emph{Why pruning preserves the minimum.}
 For a proof of size \(n\) assume every ancestor proof is larger.
 Replacement permits search at the goal. Choose a mathematically smallest
 proof, of size \(m\le n\). Each child proof is smaller than every proof
@@ -522,13 +535,13 @@ of the current goal and all older goals. Induction at the extended
 history supplies child certificates at most as large as these proofs.
 Putting them together costs at most \(m\). The chosen result can cost
 no more. At the root this applies to every normal proof. Normalization
-and soundness give the claim for absence of a certificate.\done
+and soundness give the claim for absence of a certificate.
+\end{proof}
 
 Validity alone does not certify optimality. Optimality uses the theorem
 about the search that returned the certificate.
-\anchorline{\code{best_sound}, \code{best_bound}, \code{verifyCert_normal}, \code{minimumProof_correct}, \code{minimumProof_none}}
 
-\partpage{Constrained search}{Finite-state conditions on proofs}
+\subsection{Finite-state conditions on proofs}
 Let a monitor \(M\) have states \(Q=\{0,\ldots,d-1\}\), deterministic
 transitions and a set of final states. It assigns a state to each node
 of a normal proof tree from the bottom up. For variable type \(A\),
@@ -551,7 +564,7 @@ The transitions cannot inspect variable names, whole contexts or the
 sharing choices made by a cover. The input uses total transition
 functions. The root state determines acceptance.
 
-\claim{Theorem 5.}
+\begin{theorem}\label{thm:5}
 For any \(M,A\), \code{M.decideConstrained} terminates and returns true
 exactly when
 \[
@@ -562,8 +575,9 @@ The quantified certificate is ordinary. The algorithm \code{M.synth}
 returns a smallest accepted proof with states recorded at its nodes
 when one exists. If every state is final, the decision agrees with
 \(\mathrm{Prov}(A)\).
+\end{theorem}
 
-\proof
+\begin{proof}
 Add a state to each normal rule. Forgetting it recovers the ordinary
 proof at the same cost. Conversely, evaluation annotates any ordinary
 proof. Induction on checked ordinary certificates and on annotated proofs
@@ -587,10 +601,10 @@ Enumerate all tuples of child states for each ordinary rule. Retain
 exactly those producing the requested parent state. Apply the same
 well-founded search and minimum argument over this finite palette.
 Minimize over all final root states. The translations above prove the
-displayed equivalence. The marked checker is \code{M.verify}.\done
-\anchorline{\code{Deriv.witness}, \code{checked}, \code{synth_correct}, \code{accepts_iff}, \code{certificate_iff}}
+displayed equivalence. The marked checker is \code{M.verify}.
+\end{proof}
 
-\partpage{A worked family}{One fixed type, unbounded minimum cost}
+\subsection{One fixed type, unbounded minimum cost}
 For an atom \(p\) keep the type \(J_p=(p\arr p)\arr p\arr p\) fixed.
 Require at least \(b\) applications. Use \(b+1\) states. A variable
 produces zero and both unary rules keep their child's state. An
@@ -598,7 +612,7 @@ application produces \(\min(b,i+j+1)\). Accept just state \(b\).
 Induction shows that the computed state is the number of applications
 capped at \(b\).
 
-\claim{Theorem 6.} For every \(p,b\), the search returns a certificate
+\begin{theorem}\label{thm:6} For every \(p,b\), the search returns a certificate
 at \(J_p\) with the following exact minimum number of normal rules.
 \[
   \mathrm{minimum}(p,b)=
@@ -607,6 +621,7 @@ at \(J_p\) with the following exact minimum number of normal rules.
     3b+4 & b\ge 1 .
   \end{cases}
 \]
+\end{theorem}
 \begin{center}
 \begin{tabular}{@{}clc@{}}
 \toprule
@@ -620,8 +635,7 @@ Minimum applications & Witness in lambda notation & Nodes\\
 \end{tabular}
 \end{center}
 
-\lead{Lower bound}
-\proof
+\begin{proof}We first prove the lower bound.
 A neutral proof in state \(i\) costs at least \(3i+1\). A normal one
 costs at least \(3i+2\). Prove both by induction. Application combines
 one of each and adds a node. The cap can only lower the required bound.
@@ -633,46 +647,47 @@ This case costs three with zero applications. A positive threshold
 forces a second abstraction. The normal body costs at least \(3b+2\),
 giving at least \(3b+4\) in total.
 
-\lead{Attainment}
+\emph{Attainment.}
 For \(b=0\) take the identity on functions. For positive \(b\), begin with
 \(f\,x\). Each further application of \(f\) shares \(f\) across both
 branches and uses \(x\) on the right. It adds a variable, an application
 and a change of mode. The two abstractions give the claimed number.
-Apply minimum search from Theorem 5.\done
+Apply minimum search from \cref{thm:5}.
+\end{proof}
 
-\lead{What the example shows}
+\paragraph{What the example shows.}
 Testing only an unconstrained smallest proof would fail already at
 \(b=1\). A bound depending only on the formula cannot cover the smallest
 accepted proof as the condition varies. Bimb\'o and Dunn already used this
 type to illustrate multiple inhabitants \cite{extract}. Our statement
 quantifies over the threshold and uses the rule count defined here.
 It gives no general decision for infinitude of the set of inhabitants.
-\anchorline{\code{eval_atLeast}, \code{atLeast_iff}, \code{iterator_cost}, \code{iterator_attained}, \code{iterator_minimum}}
 
-\partpage{Typed sharpness}{The cutoff is sharp already at order two}\label{typed}
+\section{The cutoff is sharp already at order two}\label{typed}
 Give atoms order zero and put
 \(\mathrm{ord}(X\arr Y)=\max(1+\mathrm{ord}(X),\mathrm{ord}(Y))\).
 Count the distinct application labels left in the forest at one point
 of a normal derivation.
 
-\claim{Theorem 7.}
+\begin{theorem}\label{thm:7}
 For every \(m\ge1\) there are words \(w,v\) agreeing on every test
 through length \(m\), and a normal derivation in \(w\) whose forest
 has exactly \(m\) such labels. No flexible reading of it fits in \(v\).
 Closing the sequent gives a theorem of order two, the least possible.
+\end{theorem}
 
-\proof
+\begin{proof}
 Fix distinct atoms \(p,a,b\), put \(C=p\arr p\), and let
 \(t=t_1\ldots t_m\) alternate from \(a\). Put
 \(D=t_m\arr\cdots\arr t_1\arr C\). For \(m\ge2\) use the pairs
-of Section~\ref{short}. Let \(T\) list one type \(s\arr C\) per letter
+of \cref{short}. Let \(T\) list one type \(s\arr C\) per letter
 \(s\) of \(P_{m-1}P_m\), in reverse order. Set
 \[
   w=P_{m-1}\,t\,D\,P_m\,T,\qquad v=P_{m-1}\,D\,P_m\,T .
 \]
 Before the common suffix, tests through length \(m\) omitting \(D\)
 fit in \(P_m\). When they use \(D\), at most \(m-1\) earlier letters
-need to fit in \(P_{m-1}\). Also \(v\sq w\). Yet \(tD\not\sq v\).
+need to fit in \(P_{m-1}\). Also \(v\sq w\). Yet \(tD\nsqsubseteq v\).
 The full arrow arity of \(D\) is \(m+1\), since \(C=p\arr p\).
 Helpers in \(T\) have arity two, so \(D\) occurs only once. The alternating test needs \(m\) pairs before it.
 
@@ -693,24 +708,23 @@ Every surviving \(g\,z\) has label \(C\), already among the \(m\)
 distinct successive result types in \(J\). No jump can leave its
 component. The chain \(J\) has just one reading \(tD\), since the test
 is reduced and the labels are distinct. Every reading contains it.
-Theorem 3 also forces every smaller palette to transfer.
+\cref{thm:3} also forces every smaller palette to transfer.
 
 For \(m=1\) use \(w=aD,\ v=Da\) and \(h\,y_1\).
 In both cases all context types have order at most one.
 Closing at order one would leave only atomic variables, hence no
 application. For zero labels a single leaf against the empty word
-suffices.\done
+suffices.
+\end{proof}
 
-\lead{Two labels}
+\paragraph{Two labels.}
 For \(m=2\), \(D=b\arr a\arr C\). Before the shared helper list
 the words are \(baabDbaab\) and \(baDbaab\).
 In \(h\,y_2\,y_1\) the two application labels are \(a\arr C\)
 and \(C\). The missing test is \(abD\). This count concerns labels left after
 discharge. The closed input has more subformulas.
 
-\anchorline{\code{TypedSharp.exact_two}, \code{least_order}, \code{zero_case}, \code{Generated.forClosure}}
-
-\partpage{Proof languages}{What a finite machine can ask}\label{shapes}
+\section{What a finite machine can ask}\label{shapes}
 Fix a target \(A\) and an observation \(o\) on types. A \emph{shape}
 keeps the four rule tags and the order of the premises. It discards
 the contexts, variable identities and merge assignments. For the rule
@@ -735,40 +749,41 @@ a machine with finitely many reachable states recognizes it exactly.
 For a fixed target the observed labels of valid shapes belong to a
 finite alphabet by the subformula property. Other labels can be rejected.
 
-\claim{Theorem 8.}
+\begin{theorem}\label{thm:8}
 Given \(A\), a computable \(o\) and a machine \(M\) with a finite numbered state set, we
 can decide whether \(L_o(A)\) contains any tree accepted by \(M\), or
 whether every tree in \(L_o(A)\) is accepted. In the first question we
 can find a smallest witness, and in the second a smallest counterexample
 if one exists.
+\end{theorem}
 
-\proof
+\begin{proof}
 Precompose the label inputs of the machine with \(o\). This gives a
-monitor of Theorem 5. Annotate a proof shape by the states computed at
+monitor of \cref{thm:5}. Annotate a proof shape by the states computed at
 its nodes. Conversely forget the annotations of a marked proof and
 read off the observed tree. Both operations preserve its size and final
 state by induction. Apply minimum search, complementing the final test
 for the universal question. A finite list covering a machine's range
 also suffices. Encode each state by the index of its first occurrence
 and reserve a default index. Induction shows that decoding the state of
-each tree recovers the original one.\done
+each tree recovers the original one.
+\end{proof}
 
 Machines with registers already support intersection in related work \cite{machines}.
 The step specific to this search is preserving a requested state under
 a change of context. Being able to ask all these questions leaves open
 whether one finite machine recognizes exactly \(L_o(A)\).
 
-\anchorline{\code{language_iff}, \code{Machine.meets_iff}, \code{Machine.inclusion_iff}, \code{Machine.minimum}}
+\subsection{Regularity can fail at order three}\label{boundary}
+Use the order of \cref{typed}.
 
-\partpage{The boundary}{Regularity can fail at order three}\label{boundary}
-Use the order of Section~\ref{typed}.
-
-\claim{Theorem 9.}
+\begin{theorem}\label{thm:9}
 For each fixed target of order at most two, \(L_o(A)\) is regular.
 For one fixed target of order three it is nonregular, even if the
 only visible symbols are the four rule tags.
+\end{theorem}
 
-\lead{A machine at the two lower orders}
+\begin{proof}First consider order at most two.
 Read the domains on the right spine of \(A\) in reverse order to form
 the newest-first list \(B(A)\). For example,
 \(B(X\arr Y\arr p)=[Y,X]\). Every such domain has order at most one.
@@ -785,7 +800,7 @@ a derivation from each retained triple. Conversely every valid root
 proof uses only triples from the pool, so all its triples survive
 bottom up. Test for the closed normal goal at the root.
 
-\lead{An infinite family of distinguishable subtrees}
+\emph{An infinite family of distinguishable subtrees.}
 Take \(F=(p\arr p)\arr p\), \(G=p\arr p\arr p\) and \(A=F\arr G\arr p\).
 For \(m\ge2\) let \(B_m\) be the right-nested tree using \(m-1\) copies
 of \(g:G\) and \(m\) anonymous atomic leaves. For instance
@@ -804,34 +819,35 @@ still contains \(g\).
 
 If \(B_i,B_j\) with \(2\le i<j\) have the same state, wrap both with
 \(i+1\) layers and the two outer abstractions. Only the second is valid,
-a contradiction. The first \(k\) subtrees alone force \(k\) states.\done
+a contradiction. The first \(k\) subtrees alone force \(k\) states.
+\end{proof}
 
-\lead{Why erasing types does not help}
+\paragraph{Why erasing types does not help.}
 With three layers, \(B_2\) fails and \(B_3\) works. A leaf used as
 the head of an application has arrow type, so it cannot discharge
 any \(x_i\). Each layer passes the older atomic positions to its
 argument and introduces one more. The lower bound uses this count
 even if the observation confuses all the types.
-\anchorline{\code{Small.premise}, \code{recognizer_iff}, \code{regular_low}, \code{order_boundary}}
 
-\partpage{Finiteness}{A quadratic height test for finiteness}\label{height}
+\section{A quadratic height test for finiteness}\label{height}
 Height counts nodes on a longest branch, starting with one at a leaf.
 Write \(N\) for the number of nodes of the type tree, counting repeated
 subformulas separately, and \(d=|B(A)|\). Put
 \[
                       H=2N(d+1).
 \]
-\claim{Theorem 10.}
+\begin{theorem}\label{thm:10}
 At order at most two, every smallest normal proof has height at most
 \(H\), hence fewer than \(2^H\) nodes. The following are equivalent.
-\begin{enumerate}\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}
+\begin{enumerate}
 \item The language \(L_o(A)\) is infinite.
 \item Some normal proof has height greater than \(H\).
 \item Some normal proof has height in \((H,2H]\).
 \end{enumerate}
 This holds for every observation, including complete erasure of types.
+\end{theorem}
 
-\proof
+\begin{proof}
 At any order, a finite list of shapes bounds their sizes. Conversely a
 size bound gives a height bound. There are only finitely many candidates
 up to a given height, obtained by expanding the finite lists of rules at
@@ -860,29 +876,31 @@ Unbounded sizes require a branch longer than \(H\). Keep its first
 \(H\) edges. Replace each sibling off this path and the final subtree by
 smallest proofs at their own goals. The same record bound applies from
 these goals. The new height is in \((H,2H]\). The converse follows from
-the bounded case.\done
-\anchorline{\code{extreme_height}, \code{bounded_height}, \code{listed_iff}, \code{shorten}, \code{infiniteLow_iff}}
+the bounded case.
+\end{proof}
 
-\partpage{Cost}{Two decisions in one table}\label{cost}
-\claim{Theorem 11.}
+\subsection{Two decisions in one table}\label{cost}
+\begin{theorem}\label{thm:11}
 For targets of order at most two, \code{classify} returns two answers.
 The first says whether the target is provable and the second whether
 there are infinitely many normal proof shapes. Above order two it
 returns no verdict.
+\end{theorem}
 
-\proof
+\begin{proof}
 Compute two lists of goals for each height \(i=0,\ldots,2H\).
 The first list admits proofs of height at most \(i\). The second
 also requires height greater than \(\max(0,i-H)\).
 Both lists start empty. To advance, try the rules of every goal in
-the pool of Section~\ref{boundary}. All premises must occur on the
+the pool of \cref{boundary}. All premises must occur on the
 previous first list. When \(i>H\), require in addition that some premise
 occur on the previous second list. For \(i\le H\) the new lists agree.
 All premises of reachable goals stay in the pool. Induction on \(i\)
 gives these specifications at every reachable goal, including the
-root. Read off the two answers at \(2H\) by Theorems 1 and 10.\done
+root. Read off the two answers at \(2H\) by \cref{thm:1,thm:10}.
+\end{proof}
 
-\lead{A checked bound on the work in a pass}
+\paragraph{A checked bound on the work in a pass.}
 The pool has \(2N\,2^d\) entries with multiplicity. The list of all
 subsets in pool order that bounds the recognizer's states can be
 doubly exponential. The table avoids enumerating those states.
@@ -897,7 +915,7 @@ strictly decreases in size. Each split has at most three choices per
 position. Summing \(3^{|z|}\) over all position subsets gives \(4^d\).
 The code needs at most \(4H\) passes.
 
-\lead{Complexity consequences outside Lean}
+\paragraph{Complexity consequences outside Lean.}
 On an explicit tree input, even linear scans of the lists give a
 single-exponential time upper bound. For polynomial space, evaluate
 the height recurrence depth first. Generate one split at a time by a
@@ -907,11 +925,11 @@ polynomial size. At most \(2H+1\) frames are live. This argument concerns
 a streaming implementation. The Lean programs materialize lists.
 
 At arbitrary order a monitor can count nodes up to \(b+1\).
-Theorem 8 decides whether all proofs have size at most \(b\). Trying
+\cref{thm:8} decides whether all proofs have size at most \(b\). Trying
 successive bounds halts on every finite language. This gives only a
 one-sided test in general.
 
-\lead{A change of one atom}
+\paragraph{A change of one atom.}
 For \(p\ne q\) the W example has a finite language. Replacing \(q\)
 by \(p\) allows the output of the binary head to return as an input.
 The following are runtime tests of the table.
@@ -925,27 +943,27 @@ Target & Provable & Infinite\\ \midrule
 \bottomrule
 \end{tabular}
 \end{center}
-\anchorline{\code{classify_spec}, \code{state_bound}, \code{volume_bound}, \code{finite_semidecision}}
 
-\partpage{Proofs and terms}{What counts as a different inhabitant?}\label{terms}
+\subsection{What counts as a different inhabitant?}\label{terms}
 A shape can hide which binder a leaf uses. For example let
-\(p\) be an atom and \(g:p\arr p\arr p\). Then
+\(p\) be an atom and \(g:p\arr p\arr p\). The normal inhabitants
 \[
  \lambda g\,x\,y.\,g\,x\,(g\,x\,y)
  \qquad\text{and}\qquad
  \lambda g\,x\,y.\,g\,x\,(g\,y\,y)
 \]
-are different normal inhabitants with the same typed shape.
+are different but have the same typed shape.
 We identify renamings of bound variables. We count neither arbitrary
 derivations in the original schemes nor equivalence classes under
 \(\eta\)-conversion.
 
-\claim{Theorem 12.}
+\begin{theorem}\label{thm:12}
 At every order the normal inhabitants of a fixed type form a finite
-set exactly when \(L_o(A)\) is finite. The two answers of Theorem 11
+set exactly when \(L_o(A)\) is finite. The two answers of \cref{thm:11}
 therefore apply to normal inhabitants themselves.
+\end{theorem}
 
-\proof
+\begin{proof}
 Use de Bruijn levels. At depth \(i\) give a binder level \(i\). Keep
 pairs of levels and types in the context. At a cover copy each pair to
 exactly the selected children. A variable reads its unique level.
@@ -961,11 +979,12 @@ a term to every normal proof. If a term has \(s\) constructors and its
 proof has \(n\) nodes then \(s\le n\le 2s\). For the upper bound
 strengthen the neutral case to \(n+1\le 2s\), so the change of mode
 is paid for. At a fixed size bound there are only finitely many terms,
-since each level is below its enclosing depth. Use the size equivalence
-in Theorem 10.\done
+since each level is below its enclosing depth. This proves the claim by the comparison
+between sizes, together with the finite alphabet of shapes.
+\end{proof}
 
-\lead{Outer abstractions}
-For the next two sections we can require all \(d\) outer abstractions.
+\paragraph{Outer abstractions.}
+For the complexity argument we can require all \(d\) outer abstractions.
 If an arrow goal is solved by a neutral \(e\), replace it by
 \(\lambda x.\,e\,x\) with the new variable on the right. This is
 normal, cannot decrease height, and adds at most three levels.
@@ -978,38 +997,45 @@ These two tests assume order at most two.
 For example, \(\lambda f.f\) has type \((p\arr p)\arr p\arr p\).
 The required body appears in \(\lambda f\,x.f\,x\). Both proofs count
 as inhabitants. Expansion is only used to find a bounded witness.
-\anchorline{\code{inhabitant_iff}, \code{projection_finite}, \code{classify_inhabitants}, \code{body_iff}}
 
-\partpage{Complexity}{Short certificates without short trees}\label{upper}
-\claim{Theorem 13 (mathematical argument).}
+\section{Complexity through order two}\label{upper}
+\begin{theorem}\label{thm:13}
 On explicit formula trees of order at most two, provability and
 infinitude of normal inhabitants are NP-complete. Finiteness is
 coNP-complete. We use polynomial-time many-one reductions.
-Lean checks the height, expansion and position lemmas. The certificate
-analysis and reduction on the next page are paper arguments.
+\end{theorem}
 
-\lead{Removing the context from an unmarked subtree}
-Work in the atomic body of Section~\ref{terms}. There is no abstraction
+We count an identifier by its binary length, keeping distinct occurrences
+of equal subtrees. As languages on all types, each of the three problems
+rejects inputs of order above two. The complement of the third problem
+therefore includes all such inputs. We first give a direct proof. Lean
+checks the classification in the model of \cref{model}. The final
+simulation on bit machines is a written argument.
+
+\subsection{Removing the context from an unmarked subtree}
+Work in the atomic body of \cref{terms}. There is no abstraction
 inside it. All available variables have order at most one, so every
 argument has atomic type. Number the outer positions from oldest to
 newest, giving a larger number to a newer variable. Leaves refer to
 positions, even if several have the same type. Each subtree has a
 nonempty support, the set of its leaf positions.
 
-\claim{Position lemma.}
+\begin{lemma}[Positions]\label{lem:positions}
 Two such supports admit an ordered cover of their union precisely
 when the left maximum is at most the right maximum. The maximum of
 the union is then the right maximum.
+\end{lemma}
 
-\proof
+\begin{proof}
 Read the union in decreasing order. At each position choose left,
 right or both according to membership. This shares a position without identifying different variables of
 the same type. The first position must go to
 the right, exactly the inequality stated. Conversely a cover splits
 its positions in precisely this way, preserving the numbers in both
-children when it shares one.\done
+children when it shares one.
+\end{proof}
 
-\lead{Certificate and verifier}
+\subsection{Certificate and verifier}
 Let \(K=2H+3d\). Tabulate which subtrees exist, indexed by mode,
 subformula, maximum position and \emph{exact} height at most \(K\).
 Ignore coverage of the whole context for now. Use one entry per
@@ -1031,12 +1057,64 @@ test total height including the \(d\) abstractions. Filling the holes
 preserves the checked maxima and heights. Each inserted support is a
 subset of the outer positions, all of which are already used.
 This proves soundness. The path choice proves completeness by
-Section~\ref{terms}. If \(d=0\) no atomic body is possible.
-\anchorline{\code{body_iff}, \code{Has.binderFree}, \code{Reach.valid}, \code{newest_iff}, \code{plug}}
+\cref{terms}. If \(d=0\) no atomic body is possible.
 
-\partpage{Complexity}{Encoding a truth assignment}\label{lower}
-\proof
-For hardness reduce from 3-SAT \cite{sat}. Take \(n\ge1\) variables
+\subsection{A bounded table with local checks}\label{book}
+The formal proof uses a variant which also compresses the marked paths.
+Write \(e\) for the numbered list \(B(A)\). A row
+\((k,X,i,h,D)\) records mode, type, newest position, exact height
+and a sublist \(D\) of \(e\) whose positions must occur. Here \(i\)
+abbreviates a position together with its type. The first four fields
+form the key. Other positions may occur. Require that every row be
+justified by one of the following tests in the same table.
+\begin{enumerate}
+\item A neutral variable at \(i\) has its declared type, height one
+and \(D\subseteq\{i\}\).
+\item A normal row may use a neutral row with the same type and newest
+position, height one less and at least the same requirements.
+\item A neutral row of type \(X\) may use rows of modes \(\neut,\nf\)
+and types \(Y\arr X,Y\), respectively. Their newest positions satisfy
+\(i_l\le i_r=i\), the height is \(1+\max(h_l,h_r)\), and
+\(D\subseteq D_l\cup D_r\).
+\end{enumerate}
+Require some normal row for the final atom with all positions required
+and \(b<h+d\le K\). Use \(b=0\) for existence and \(b=H\) for infinitude.
+
+\begin{lemma}\label{lem:book}
+For either threshold, such a table exists exactly when the corresponding
+body exists. One can use at most \(M=2Nd(K+1)+Kd\) rows, with
+types from the input, positions in \(e\) and heights at most \(K\).
+\end{lemma}
+\begin{proof}
+Induct on height to realize any justified row. Strict decrease excludes
+circular justification. At a binary step the position lemma permits
+the union, which meets the requirements. At the root this union uses
+exactly the outer context.
+
+Conversely, pass the requirements from the root to the leaves.
+Send each required position to just one child that uses it, even
+when both do. At a mode change keep all requirements. Thus a position
+contributes to at most \(K\) rows, so at most \(Kd\) rows have nonempty
+requirements. For the rest retain one copy per key. No local test
+distinguishes two copies. There are at most \(2Nd(K+1)\) keys, counting
+even height zero. All types are subformulas by the argument in
+\cref{forests}.
+\end{proof}
+
+To express the verifier with bounded quantifiers guess bits for
+\((s,\text{key})\) and \((s,i)\) with \(0\le s<M\). The first select
+active rows. The second give the required positions of each selected
+row in slot \(s\). Several keys may be active in one slot. Decoding
+still gives a table to which soundness applies. Conversely assign each
+distinct row the index of its first occurrence. Distinct rows then
+have distinct slots. Filtering \(e\) by the requirement bits recovers
+each sublist since the positions are distinct. All tests quantify over
+fixed products of the ranges just given. Their size is polynomial
+even if every key in every slot is active.
+
+\subsection{Encoding a truth assignment}\label{lower}
+\begin{proof}[Proof of the lower bounds in \cref{thm:13}]
+For hardness reduce from 3-SAT \cite{sat}. Take \mbox{\(n\ge1\)} variables
 and nonempty clauses. Use pairwise distinct atoms
 \(R,D,Y,Z,S_i,C_j,L_j\) with \(i\) indexing variables and \(j\)
 clauses. Form \(A_1\arr\cdots\arr A_d\arr R\) with the following
@@ -1084,15 +1162,438 @@ For infinitude add one oldest domain \(\ell:R\arr R\). Only \(\ell\)
 takes \(R\), so all uses form an initial chain above \(r\). Removing
 it recovers a satisfying body. Conversely any satisfying body admits
 chains of every positive length. This proves both lower bounds.
-Taking complements gives the finiteness result.\done
+Taking complements gives the finiteness result.
+\end{proof}
 
-\lead{Why the two copies of a clause atom matter}
+\begin{example}[The two copies of a clause atom]
 For the clauses \((X)\) and \((\neg X)\), both sign heads can occur
 under \(g\). There they can only use \(d_1,d_2\). In the single
 \(S_1\) slot of \(r\), either sign leaves one of \(c_1,c_2\) unused.
 Adding a second use of the same position cannot cover the missing one.
+\end{example}
 
-\partpage{Related work}{Prior proofs and the scope of verification}\label{history}
+\subsection{Arbitrary clauses and a uniform transfer}\label{uniformloop}
+The checked construction accepts arbitrary finite lists of signed
+clauses. Replace each variable name by its first index in the list
+of literal names. Equal names have equal indices and the name at that
+index recovers the original. Use one more variable than the length
+of the list, allowing unused indices. For each sign include each
+clause index it hits once. This removes duplicate requests within a
+sign and retains distinct copies of a repeated clause. The order of
+binders within the displayed groups is immaterial. In the empty
+conjunction the spare variable ensures a sign under \(g\) still uses
+\(y_0\). An empty clause can never supply its required \(c_j\) on
+the chosen side.
+
+For a precise reverse argument, record a body by its word of variable
+occurrences, using concatenation at application. Interpreting a word by
+its ordered support gives the position lemma at every node. Conversely,
+given a derivation in a sublist of the environment, lift each cover
+along that sublist and concatenate the words from the two premises.
+The resulting word has exactly the requested support. Thus coverage
+of every identifier is equivalent to the required sequent, including
+when several binders have the same type.
+
+Track just the \(c_j\)'s in each word. At types \(D,Y\) allow none,
+at \(Z\) require precisely the word \(z\), and at \(C_j,L_j\) allow
+only \(c_j\) among the tracked variables. At \(S_i\) require one
+sign of \(i\) hitting every tracked clause in that word. At \(R\)
+require a common assignment hitting every tracked clause. Interpret
+an arrow by the condition that every compatible argument word
+satisfying its domain gives a concatenation satisfying its codomain.
+Each declared head meets this interpretation. In particular, the
+last argument \(z\) of \(g\) excludes all \(c_j\) from the preceding
+word. Each \(f_i^\sigma\) witnesses its own sign, and \(r\) collects
+one sign per index. Induction on application and full coverage give
+a satisfying assignment. The construction in \cref{lower} proves
+the converse whenever the clauses are covered.
+
+\begin{proposition}\label{prop:loop}
+For any type \(A\) with final atom \(a\), put
+\(U(A)=(a\arr a)\arr A\). Then
+\[
+\begin{aligned}
+ \mathrm{ord}(U(A))&=\max(2,\mathrm{ord}(A)),\\
+ \mathrm{Prov}(A)&\iff U(A)\text{ has infinitely many normal inhabitants}.
+\end{aligned}
+\]
+\end{proposition}
+\begin{proof}
+Expand the outer arrows of a witness as in \cref{terms}.
+The atomic body is neutral, hence has a head variable and nonempty
+support. A new oldest variable of type \(a\arr a\) can be applied to
+this body any positive number of times. The argument still uses the
+newest position. Closing gives unbounded sizes. Conversely a single
+inhabitant of \(U(A)\) and the theorem \(a\arr a\) give \(A\) by
+modus ponens. The order equality follows from the definition.
+\end{proof}
+
+\subsection{Computation model and source completeness}\label{model}
+We give a precise formal version of the complexity assertion. The
+descriptive approach follows the idea of guessing a relation
+\cite{fagin}. The reduction to satisfiability uses definitional clauses
+\cite{tseitin}, and the machine argument uses computation tableaux in
+the tradition of Cook and Levin \cite{cook,levin}. We prove the source
+completeness result within this model.
+
+\begin{definition}\label{def:program}
+Data are unary naturals, Booleans, types with binary atom identifiers,
+certificate rows, products, disjoint sums and finite lists.
+The weight of a counter is its value, that of a Boolean is one, and
+an atom \(i\) weighs its binary length plus one (zero has one digit).
+An arrow or pair adds one to the sum of its children's weights. A sum
+tag adds one. A list sums its element weights plus one per cell. A
+row weighs its type, position, height and requirement list together
+plus four, counting each position as a pair.
+
+A program uses input, fixed literals, primitive operations, pairing,
+composition, case distinction on sums, and the operation
+\[
+ x\longmapsto \mathop{\mathrm{concat}}_{y\in L(x)} F(x,y)
+\]
+in list order. Both \(L\) and \(F\) are programs. No result of an
+iteration is an input to the next iteration. The primitives are
+projections, injections, equality and Boolean selection, comparison
+and arithmetic on counters (addition, truncated subtraction,
+multiplication, halving and parity), length, range, cons, append,
+indexing with default and first-index search. The remaining primitives
+form atoms and arrows, calculate order, list subformulas or outer
+binders, take the final atom, number positions, close a context or
+fold arrows, and form or project a row key. There is no operation
+reading a binary atom number as a unary counter.
+\end{definition}
+
+\begin{lemma}\label{lem:time}
+Every fixed program has a polynomial bound on the sum of output weight
+and cost in the following accounting.
+\end{lemma}
+\begin{proof}
+Charge one plus weight for copying an input or literal. For input
+weight \(n\) put \(s(n)=(n+4)(2n+4)\). A primitive costs
+\((n+4)s(n)\) abstract steps and has output weight at most \(s(n)\).
+For the latter bound the only large outputs come from products of
+counters, ranges, numbered positions and subformulas. Each range has
+at most \(n\) entries of weight at most \(n\). Numbering adds at most
+\(n+1\) per position, and there are at most \(n\) subtrees, each of
+weight at most \(n\). Construction, comparison and projection obey
+the same bound directly.
+
+Charge one plus the costs incurred for each composite instruction,
+with one more per element visited in concatenation. Use monotone
+polynomials generated from constants and the argument by addition,
+multiplication and composition. For concatenation, if \(p,q\) bound
+the list computation and the body, then there are at most \(p(n)\)
+calls with input weight at most \(n+p(n)+1\). The sum of costs and
+output weights is bounded by
+\[
+  1+p(n)+p(n)\bigl(1+q(n+p(n)+1)\bigr).
+\]
+The other constructors use addition or composition directly.
+\end{proof}
+
+\begin{definition}
+Write \(\mathrm{NP}_{L}\) for the class of predicates
+\(x\mapsto\exists g:V\to\{0,1\},\,\phi(x,g)\), where \(V\) is a
+data sort and \(\phi\) is a fixed verifier formula. Its atoms are Boolean
+programs and queries \(g(a)\). Build verifier formulas from these atoms
+by negation, disjunction and existential quantification over a computed list. Addresses and lists
+are programs of the input and bound variables alone.
+Write \(\mathrm{coNP}_{L}\) for the complements. Reductions are
+many-one maps computed by programs of \cref{def:program}.
+\end{definition}
+
+\begin{proposition}\label{prop:source}
+Satisfiability of finite CNF over natural names is
+\(\mathrm{NP}_{L}\)-complete. Every language in \(\mathrm{NP}_{L}\)
+has a polynomially bounded bit certificate and a single verifier program
+with a polynomial cost bound on all guesses within that length.
+\end{proposition}
+\begin{proof}
+For membership guess a truth value at each name and test every clause
+for a literal of the indicated value. For hardness give each subformula
+a separate tag and name each of its gates by the tag and the entire
+current environment. Keep these names disjoint from the guessed
+relation. A Boolean test fixes its gate by a unit clause. For an output
+\(u\) equal to a disjunction of literals \(l_j\) emit
+\[
+   (\neg u\lor l_1\lor\cdots\lor l_s)
+        \quad\text{and}\quad (u\lor\neg l_j)\quad(1\le j\le s).
+\]
+This includes the empty disjunction. A single literal suffices for a
+query or a negation. For bounded existence list all child gates using
+the program for the quantifier range. The translation at each fixed
+subformula is a program by induction.
+
+Every satisfying extension gives the intended value at the gate.
+Conversely each relation extends to gate values \emph{simultaneously}
+for all environments by evaluation. Thus repeated environments cause
+no conflict. Assert the output by a unit clause and replace all names
+by first indices as in \cref{uniformloop}. Both renaming and its
+correctness apply to the tagged names. The verifier computes this CNF
+and looks up the guessed bits by index, with missing values false.
+A bit per literal occurrence suffices. This length and the cost on
+every word of at most that length have polynomial bounds by
+\cref{lem:time}, since a word of length \(l\) weighs \(2l\).
+\end{proof}
+
+\begin{proposition}\label{prop:hard}
+The conclusions of \cref{thm:13} hold with \(\mathrm{NP}_{L}\)
+and \(\mathrm{coNP}_{L}\) and the above reductions. In particular,
+every polynomially clocked nondeterministic binary tape language
+reduces to the first two problems and its complement to the third.
+\end{proposition}
+\begin{proof}
+The guessed relation of \cref{book} and the three local tests give
+membership. The complement test for finiteness also accepts order
+above two. Computing the signed incidences uses only ranges, first
+indices and list operations. Each group of the displayed domains
+in \cref{lower} is a list program, and the final arrow fold and
+\cref{prop:loop} are programs. Apply \cref{prop:source} and use
+complements on the outputs, which always have order at most two.
+
+For the last assertion use one semi-infinite tape, with left motion
+at zero staying there. Write the bits as \(1b_0\,1b_1\cdots\) followed
+by zeros. Let \(n\) be the polynomial clock. Guess tape bits at
+\((t,i)\) and marks at \((t,q,i)\) for time, state and head position.
+Require the initial tape through cell \(n\) and the initial mark.
+Choose \(l\le n\). At every \(t<l\) require each mark in the finite
+state and cell ranges to have an allowed move reading the given bit.
+Require its successor mark, the new symbol and copies of all other
+cells through \(n\). At time \(l\) all marks in range must accept.
+These are bounded tests. Every accepting run yields a table. Conversely
+follow a marked move from the start. At time \(t\) the position is at
+most \(t\), so along this run the constraints always apply. Induction
+identifies its tape through cell \(n\) and gives an accepting run.
+No uniqueness of marks is assumed.
+\end{proof}
+
+\paragraph{Bit-machine simulation.}
+This last bridge to the conventional complexity classes is a
+mathematical argument. For each fixed sort use prefix tags for constructors,
+terminated unary counters and binary identifiers prefixed by their
+length in unary. The code length is bounded above and below by constant
+multiples of one plus weight. Parsing, equality and copying take a
+polynomial number of tape scans. Unary arithmetic uses at most a
+quadratic number of copies or increments. Depth-first traversal with
+a stack of offsets lists every subtree or computes its order in
+polynomial time. The other listed primitives use scans, copying and
+these operations. Their extensional results suffice independently of
+the choice of equality implementation in Lean. By induction on a fixed
+program, intermediate strings have polynomial length and each
+concatenation makes polynomially many calls of a fixed smaller
+program. Sequentially appending their results takes polynomial time
+even by repeated copying. Hence the reductions and verifier above
+have polynomial bit-machine implementations. Fixed tracks and finite
+symbols can be encoded by fixed binary blocks and scanned successively,
+with polynomial overhead. The reduction from clocked machines in
+\cref{prop:hard} and the finite certificate bound now yield
+\cref{thm:13} in the usual model. This argument asserts no running
+time for the Lean evaluator.
+
+\section{Finiteness beyond order two}\label{higher}
+The proof of \cref{thm:10} uses the limited supply of outer positions.
+Higher-order arguments can introduce arbitrarily many new ones.
+We now allow unbounded multiplicities under a finite constraint on
+the sequence of binder types.
+
+\begin{definition}\label{def:slice}
+Fix a finite list \(W\) of words of types. A proof shape with type
+labels passes the test for \(W\) when one can assign a stack in \(W\)
+to every node, starting with the empty stack. At a mode change or
+application pass the same stack to each premise. At an abstraction
+with domain \(X\), push \(X\) at the front, or leave the stack alone
+if its top is already \(X\). Let \(L_W(A)\) denote the passing part
+of \(L_{\mathrm{id}}(A)\).
+\end{definition}
+
+These are stacks of \emph{enclosing binders}. The live context at a
+node contains just those positions used by its subproof. It can be
+much shorter. For example, if \(W\) consists of all words of length at
+most \(b\) over the subformulas, the test bounds the number of runs of
+equal letters on each path of abstractions by \(b\). Each change must
+push. Conversely, pushing only at a change or an empty stack realizes
+this bound.
+
+\begin{theorem}\label{thm:14}
+For every type \(A\) and finite \(W\) it is decidable whether \(L_W(A)\)
+is finite. An infinite \(L_W(A)\) implies infinitely many normal
+inhabitants of \(A\). If every proof passes, finiteness of \(L_W(A)\)
+is equivalent to finiteness of the normal inhabitants of \(A\).
+Coverage of all proofs is itself decidable.
+\end{theorem}
+
+\begin{proof}
+At a subtree store the subset of \(W\) from which it can be entered.
+A leaf allows all of \(W\), a mode change keeps the subset, and
+application takes intersection. For abstraction take the inverse image
+of the allowed push or stay relation. Test for the empty stack at the
+root. This is a finite machine. By \cref{thm:8} we can check coverage
+and, by adjoining a counter capped at \(b\), existence of a passing
+proof with at least \(b\) nodes. The two implications for inhabitants
+follow from \cref{thm:12}. We now compute such a bound.
+
+\emph{Contraction.}
+If the context of a proof is squeezed in the sense of \cref{short},
+the very same typed shape is derivable in the smaller context.
+At a cover merge adjacent equal positions by taking the union of
+their sides. The projected contexts are squeezes of the previous
+ones. This preserves the right condition. At abstraction keep the
+discharged letter and squeeze the remainder. Induction proves the
+claim. Expansion need not work, as a variable uses one position.
+
+At a node the full word lists the domains of the abstraction nodes
+strictly above it, newest first. An abstraction adds its own binder
+only on entry to its body. The live context is a subsequence of the
+full word, and that word squeezes to the assigned stack.
+Mark the live positions in the full word, and after each merge mark
+the new position if either original position was marked. Thus the
+live context squeezes to a subsequence of a member of \(W\). There
+are only finitely many such patterns. For any one pattern, write
+each expanding word as a positive number of copies per letter, choosing
+one decomposition if necessary. In any infinite sequence two vectors
+of multiplicities are componentwise ordered, earlier below later,
+by repeated intersection of almost-full relations on the naturals.
+The later context therefore squeezes to the earlier one.
+
+\emph{A largest proof.}
+Suppose the restricted language is finite and nonempty. Choose a
+largest tree by node count, a derivation and a passing assignment.
+Every subtree is largest for its mode, result type, exact live context
+and assigned starting stack. Otherwise splice a larger one in its
+place. Descend to a leaf, taking the child with more nodes at each
+binary choice, breaking ties arbitrarily. Read this branch
+\emph{from the leaf to the root}. Save mode, result type and stack
+as a tag, together with the live context. No later context can squeeze
+to an earlier one of the same tag. Indeed the later, strictly larger
+subtree would then be available at the earlier node, with its shape
+and stack test unchanged.
+
+\emph{A computable bound.}
+If the chosen child has \(m\) nodes its parent has at most \mbox{\(2m+1\)}.
+After \(i\) entries, the next tree therefore has fewer than \(2^{i+1}\)
+nodes. Its live context is no longer than the tree, since every live
+position needs an occurrence. Enumerate histories from the empty one
+by appending all candidate tags and contexts of length at most
+\(2^{i+1}\) over the finite alphabet, requiring contraction to some
+permitted pattern. Exclude a candidate if it squeezes to an earlier
+context with the same tag. Each step is finite. An infinite branch
+would repeat a tag and pattern infinitely often, contradicting the
+multiplicity argument. Recursion on this well-founded tree computes
+a maximum history length \(L\). It is harmless to enlarge the alphabet
+to encode tag pairs. Every largest tree above has fewer than \(2^L\)
+nodes. Conversely only finitely many typed shapes have size below
+that bound. The machine test with \(b=2^L\) settles finiteness,
+including the empty case.
+\end{proof}
+
+This bound is intended for decidability. Even listing the candidates
+at one stage can be expensive. For the unrestricted problem return
+\emph{infinite} on an infinite restricted language, \emph{finite} on
+a finite one with full coverage, and \emph{undetermined} otherwise.
+
+\subsection{A syntactic sufficient condition}
+Recall that \(B(X)\) lists the domains on the right spine, newest first.
+
+\begin{theorem}\label{thm:15}
+Fix \(P\) and write \(B=B(A)\). Suppose
+\[
+ \forall X\in\{P\}\cup B\quad\forall Y\in B(X)\quad
+              \forall R\in B(Y),\qquad R=P .
+\]
+Then finiteness of the normal inhabitants of \(A\) is decidable.
+\end{theorem}
+\begin{proof}
+Take all subsequences of \(B\), and also those words prefixed by
+one \(P\), as \(W\). Push the initial abstractions, possibly stopping
+before the end of the spine if the remaining goal is solved neutrally.
+Thereafter each argument of a variable-headed expression is a domain
+\(Y\) of some variable type \(X\) in the current scope. Each abstraction
+in the leading chain of that argument binds a \(P\), by hypothesis.
+Thus induction keeps the variable types in \(\{P\}\cup B\).
+Push the first new \(P\) and keep it for all further such binders
+on that path. Every proof passes, so apply \cref{thm:14}.
+\end{proof}
+
+For \(F=(p\arr p)\arr p,\ G=p\arr p\arr p\) and \(A=F\arr G\arr p\)
+from \cref{thm:9}, take \(P=p\). This type has a nonregular proof
+language. The family with \(m=n\ge2\) has unbounded size. The test
+with this one \(W\) therefore certifies infinitude.
+
+\subsection{An obstruction at order three}
+\begin{theorem}\label{thm:16}
+There is a single order-three type \(A\) with infinitely many normal
+inhabitants for which \(L_W(A)\) is finite for \emph{every} finite \(W\).
+\end{theorem}
+\begin{proof}
+Let \(p,q,r\) be distinct atoms and set
+\[
+\begin{aligned}
+ T&=q\arr r, & H&=p\arr T, & G&=q\arr H,\\
+ D&=H\arr r, & E&=q\arr D, & J&=p\arr E,\\
+ F&=q\arr J, & B&=G\arr G, & A&=F\arr B .
+\end{aligned}
+\]
+Here \(F\) has order two and \(A\) has order three. Start with
+\[
+   \lambda f\,g\,z\,x\,y.\ f\,z\,x\,y\,(g\,y)
+\]
+where the five binders have types \(F,G,q,p,q\), respectively.
+Replace the innermost \(g\,y\) by
+\(\lambda x'\,y'.\, f\,y\,x'\,y'\,(g\,y')\) and repeat at the
+new innermost occurrence, using fresh names. The inserted term
+has type \(H\). Each final application shares its newest \(q\)
+with its argument. The older \(f\) may also be shared, and all
+binders are used. This gives unbounded sizes.
+
+Let all words in \(W\) have length at most \(m\). For a node with
+stack \(v\), let \(t=1\) if its top is \(p\), and \(t=0\) otherwise,
+including when \(v\) is empty.
+Use the positive integer rank
+\[
+                  12(m-|v|)+s_t(k,X)
+\]
+for mode \(k\) and type \(X\). The possible types and scores are
+given below. The two scores correspond to the two values of \(t\).
+\begin{center}
+\begin{tabular}{@{}lcc@{\qquad\qquad}lcc@{}}
+\toprule
+Neutral type & \(s_0\)&\(s_1\)& Normal type & \(s_0\)&\(s_1\)\\
+\midrule
+\(F,G,p,q\)&1&1&\(p,q\)&2&2\\
+\(J,H\)&3&3&\(H\)&4&6\\
+\(E,T\)&4&4&\(T\)&8&5\\
+\(D\)&5&5&\(r\)&7&8\\
+\(r\)&6&7&\(G\)&10&10\\
+&&&\(B\)&11&11\\
+&&&\(A\)&12&12\\
+\bottomrule
+\end{tabular}
+\end{center}
+The normal column contains the root, the codomains of its own arrows
+and the domains of all neutral arrows. The neutral column contains
+all possible binder types and is closed under taking codomains.
+Each neutral head comes from such a binder. Thus induction from the
+root stays within the table. In particular \(F,J,E,D\) are neither
+domains of neutral arrows nor codomains of normal arrows, so none
+can occur as a normal goal. For each neutral arrow
+\(X\arr Y\), both its neutral score and the normal score of \(X\)
+are less than the neutral score of \(Y\). Mode change also decreases
+the score on descent. A push decreases the first term by twelve,
+more than the possible gain in score. For a stay at a normal arrow
+the domain equals the top. In particular \(H\) can stay only with
+\(t=1\), giving \(6>5\), and \(T\) only with \(t=0\), giving \mbox{\(8>7\)}.
+The other stays decrease directly. Thus every passing shape has
+height at most \(12m+12\). There are only finitely many.
+\end{proof}
+
+Consequently no finite \(W\) yields a verdict by the unrestricted
+test for this \(A\). The repeated body can even have the same live
+context \([q,p,q,G,F]\) at successive stages. What escapes every
+bound here is the number of runs of \emph{enclosing} binder types.
+The example neither establishes nonregularity for this type nor
+excludes other finiteness algorithms.
+
+\section{Prior proofs and the scope of verification}\label{history}
 The original problem is recorded as solved \cite{tlca}. Padovani's
 proof \cite{padovani} uses normal hereditarily right-maximal inhabitants,
 blueprints, shortening, compact shadows and an almost-full relation.
@@ -1102,7 +1603,7 @@ finite saturation. We prove the tree comparison by a minimal bad
 sequence argument. We prove the decision theorem directly. Our formal statements do not
 cover every intermediate result in the article.
 
-\lead{The sequent reconstruction question}
+\subsection{The sequent reconstruction question}
 Bimb\'o and Dunn \cite{bd} flatten ordered antecedents and use finite
 multiset search. They try to reconstruct ticket proofs from retained
 irredundant proofs. Lemma 11 requires at least one recoverable proof to
@@ -1131,7 +1632,7 @@ and independently run the Boolean procedure. For distinct atoms \(a,c,d\),
  \end{gathered}
 \]
 
-\lead{Related ideas and limits}
+\subsection{Related ideas and limits}
 Equality of bounded scattered-subword profiles is Simon's congruence
 \cite{simon}. Languages unchanged by contracting adjacent equal letters
 are studied in \cite{idempotent}. Here the fitting test is directional
@@ -1142,14 +1643,37 @@ Finite tree constraints also occur in synthesis by finite combinatory
 logic \cite{fcl}. For the present calculus the needed step is that
 changing the exact context preserves the state of a replaced proof.
 Asada et al.\ \cite{asada} bound variable names when forming a regular
-grammar. Section~\ref{boundary} allows arbitrarily many live positions.
-The binary pairs of Section~\ref{short} occur already in work on word
+grammar. \cref{boundary} allows arbitrarily many live positions.
+The binary pairs of \cref{short} occur already in work on word
 spectra \cite{day}. Our claims concern their use for forests.
 
-\anchorline{\code{Examples.provZ} checks the Hilbert certificate.\quad \code{Examples.acceptZ} uses completeness.}
+\subsection{Open questions}
+Gabbay and Olivetti discuss a Horn fragment with relevant conjunction
+and implication \cite{gabbay}. Schmitz's doubly exponential result
+concerns implicational relevance logic \cite{schmitz}. Neither is
+a complexity upper bound here for unrestricted ticket entailment.
+We have no classification for that question or decision procedure
+for finiteness at arbitrary order. \cref{thm:7} tests transfer at one
+typed sequent. It does not require both contexts to occur in the same
+search history. \cref{thm:9} fixes one target for the negative result.
+It leaves open which individual higher-order targets are regular.
 
-\partpage{Verification}{Reproduction and evidence}
-The \href{\repo/tree/3f8aeb1b537eee2a2f205901ad9c740c7576924d}{pinned source tree}
+\appendix
+\section{Formal verification and reproducibility}\label{verification}
+\subsection{What Lean checks}
+The formalization verifies Theorems~\ref{thm:1}--\ref{thm:12}
+and \ref{thm:14}--\ref{thm:16}. For \cref{thm:13} it verifies the
+bounded certificate theorem, the arbitrary-CNF construction, the
+transfer, the program and verifier bounds, and completeness in the
+precise sense of \cref{prop:hard}. No source hardness axiom is used.
+The simulation of list programs and serialization on bit machines,
+and the separate streaming space estimate in \cref{cost}, are paper
+arguments. Nor do we formalize an equivalence with another library's
+definition of NP. In particular the program bounds refer to specific
+program witnesses and their defined costs.
+
+\subsection{Build and checks}
+The \href{\repo/tree/\revision}{pinned source tree}
 contains the proof, test harness and exact axiom inventory.
 The standalone file imports only the bundled \code{Std} library.
 With Lean 4.33.1 and Python 3.9 or later, run the following commands
@@ -1160,15 +1684,17 @@ python3 scripts/verify.py
 \end{quote}
 The clean run used Lean commit
 \code{819816b2e0a3bf405af45ae5c7af2491d8f5bee6}.
-It checked 54 inputs, replayed 47 modules and replayed the standalone
-proof from an empty kernel environment. All 102 axiom queries agreed in
+It checked 95 inputs, replayed 88 modules and replayed the standalone
+proof from an empty kernel environment. All 153 axiom queries agreed in
 both forms. The decision and optimality theorems use precisely
 \code{propext}, \code{Classical.choice} and \code{Quot.sound}.
-The local certificate soundness proofs use only the first and last.
+The tree checkers \code{verifyCert_sound} and \code{Monitor.verify_sound}
+use only the first and last. The bounded row verifier and complexity
+classification use all three.
 The program computes without user-supplied fuel. The termination
 argument is classical. Both replays use Lean's kernel.
 
-All 47 runtime checks passed. Two earlier examples had exceeded a
+All 66 runtime checks passed. Two earlier examples had exceeded a
 30-second limit. With the short-context test, the reversed application
 \(((a\arr b)\arr b)\arr a\arr b\) for distinct atoms was rejected,
 and \(Z\) was accepted. Trying the argument side of each tail position
@@ -1176,39 +1702,157 @@ before the function side preserved the available covers. With this
 order both examples finished in milliseconds in the archived tests.
 Timings on a shared machine give no general complexity bound.
 
-Codex developed the Lean implementation and the exposition. Separate
-Codex reviewers examined the mathematics and the Lean implementation.
-The work has had no external peer review.
-
-\lead{How to read the complexity claim}
-The checked counts bound lists, rules and heights. Theorem 13 uses
-these lemmas in a mathematical argument about polynomial certificates.
 A separate test enumerated 1,804 formulas with one or two variables
 and one to three clauses of three literals, up to reordering within
 clauses and of the clauses. It kept repeated literals and clauses.
 For each formula it computed exact supports both with and without
 the extra loop, using all binders as available rules. It checked
 infinitude by a reachable dependency cycle among productive supports.
-All 3,608 comparisons with truth tables agreed. The reduction and
-the certificate verifier still need a formal proof.
+All 3,608 comparisons with truth tables agreed. This separate test
+exercises the original 3-SAT construction, including repeated literals.
 
-\lead{Limits and comparisons}
-Gabbay and Olivetti discuss a Horn fragment with relevant conjunction
-and implication \cite{gabbay}. Schmitz's doubly exponential result
-concerns implicational relevance logic \cite{schmitz}. Neither is
-a complexity upper bound here for unrestricted ticket entailment.
-We have no classification for that question or decision procedure
-for finiteness at arbitrary order. Theorem 7 tests transfer at one
-typed sequent. It does not require both contexts to occur in the same
-search history. Theorem 9 fixes one target for the negative result.
-It leaves open which individual higher-order targets are regular.
+Codex developed the Lean implementation and the exposition. Separate
+Codex reviewers examined the mathematics and the Lean implementation.
+The work has had no external peer review.
 
-\anchorline{The executable tests and replay instructions are in the \href{\repo}{project repository}.}
-\clearpage\markright{References}
-\begingroup\normalsize
-\setlength{\parskip}{0pt}
+\subsection{Guide to the formal results}
+The links below point to the pinned revision. For the reconstruction
+example, \code{provZ} gives a Hilbert proof and \code{acceptZ} uses
+completeness.\par
+\begingroup\small\raggedright\setlength{\parskip}{3pt}
+\noindent\emph{Decision and combinators.} \decl{Search}{77}{Ticket.ticket_iff},
+\decl{Search}{79}{negative_iff},
+\decl{Search}{83}{combinators_iff},
+\decl{Search}{86}{decision}.\par
+\noindent\emph{Normalization.} \decl{Sound}{49}{NF.sound},
+\decl{Normalize}{156}{RMerge.replace},
+\decl{Normalize}{231}{cut},
+\decl{Normalize}{241}{Prov.normal},
+\decl{Sound}{68}{prov_iff_has}.\par
+\noindent\emph{Replacement.} \decl{Rules}{30}{NF.head},
+\decl{Rules}{88}{Goal.breakdown},
+\decl{Forest}{94}{discharge},
+\decl{Forest}{179}{NF.witness}.\par
+\noindent\emph{Fitting.} \decl{Fit}{51}{Tests.first},
+\decl{Fit}{129}{strong_of_weak},
+\decl{Fit}{233}{reducedWeak},
+\decl{Fit}{237}{weak}.\par
+\noindent\emph{Almost fullness.} \decl{AF}{295}{AF.inter},
+\decl{Minimal}{83}{AF.higman},
+\decl{Tree}{27}{padSpan},
+\decl{Tree}{227}{afForest}.\par
+\noindent\emph{Search.} \decl{Read}{143}{key_eq},
+\decl{DecideForest}{120}{saturate},
+\decl{Termination}{28}{noPath},
+\decl{Termination}{53}{termination},
+\decl{Search}{25}{search_sound},
+\decl{Search}{46}{search_complete}.\par
+\noindent\emph{Short tests.} \decl{DecideForest}{167}{short_solution},
+\decl{Transfer}{29}{transfer_iff},
+\decl{Transfer}{49}{solution_domain_iff},
+\decl{Sharp}{99}{Sharp.short_limit}.\par
+\noindent\emph{Minimum witnesses.} \decl{Best}{198}{best_sound},
+\decl{Minimum}{12}{best_bound},
+\decl{Minimum}{71}{verifyCert_normal},
+\decl{Minimum}{98}{minimumProof_correct},
+\decl{Minimum}{108}{minimumProof_none}.\par
+\noindent\emph{Finite constraints.} \decl{Machine}{87}{Deriv.witness},
+\decl{Transitions}{74}{checked},
+\decl{Constrained}{90}{synth_correct},
+\decl{Constraints}{58}{accepts_iff},
+\decl{Constraints}{70}{certificate_iff}.\par
+\noindent\emph{Threshold family.} \decl{Constraints}{94}{eval_atLeast},
+\decl{Constraints}{108}{atLeast_iff},
+\decl{Family}{23}{iterator_cost},
+\decl{Family}{62}{iterator_attained},
+\decl{Family}{74}{iterator_minimum}.\par
+\noindent\emph{Typed sharpness.} \decl{TypedWitness}{249}{TypedSharp.exact_two},
+\decl{TypedWitness}{217}{least_order},
+\decl{TypedWitness}{91}{zero_case},
+\decl{Replay}{97}{Generated.forClosure}.\par
+\noindent\emph{Shape queries.} \decl{Shapes}{75}{language_iff},
+\decl{Intersection}{93}{Machine.meets_iff},
+\decl{Intersection}{108}{Machine.inclusion_iff},
+\decl{Intersection}{113}{Machine.minimum}.\par
+\noindent\emph{Order boundary.} \decl{Table}{30}{Small.premise},
+\decl{Regular}{65}{recognizer_iff},
+\decl{Regular}{71}{regular_low},
+\decl{Boundary}{67}{order_boundary}.\par
+\noindent\emph{Height criterion.} \decl{Height}{190}{extreme_height},
+\decl{Height}{194}{bounded_height},
+\decl{Finiteness}{75}{listed_iff},
+\decl{Window}{87}{shorten},
+\decl{Window}{129}{infiniteLow_iff}.\par
+\noindent\emph{Table cost.} \decl{Table}{147}{classify_spec},
+\decl{Regular}{76}{state_bound},
+\decl{Cost}{139}{volume_bound},
+\decl{Finiteness}{136}{finite_semidecision}.\par
+\noindent\emph{Inhabitants.} \decl{Inhabitants}{138}{inhabitant_iff},
+\decl{Inhabitants}{215}{projection_finite},
+\decl{Inhabitants}{219}{classify_inhabitants},
+\decl{Outer}{70}{body_iff}.\par
+\noindent\emph{Outer positions.} \decl{Outer}{70}{body_iff},
+\decl{Positions}{78}{Has.binderFree},
+\decl{Positions}{118}{Reach.valid},
+\decl{Positions}{52}{newest_iff},
+\decl{Positions}{134}{plug}.\par
+\noindent\emph{Certificate size and verification.} \decl{Claims}{127}{check_sound},
+\decl{Compress}{63}{check_complete},
+\decl{Compress}{20}{keys_length},
+\decl{Compress}{83}{certificates},
+\decl{Slots}{74}{relational},
+\decl{Formula}{71}{acceptsFO}.\par
+\noindent\emph{Signed clauses.} \decl{UseBridge}{519}{covers_iff},
+\decl{Assignment}{42}{construct},
+\decl{Interpret}{158}{extract},
+\decl{Generator}{60}{targetP},
+\decl{Reductions}{19}{target_low},
+\decl{Reductions}{25}{target_body},
+\decl{Classification}{10}{target_iff}.\par
+\noindent\emph{Uniform transfer.} \decl{Loop}{10}{loop_order},
+\decl{Loop}{64}{loop_iff},
+\decl{Membership}{39}{transfer}.\par
+\noindent\emph{Program costs.} \decl{Weights}{100}{Op.size},
+\decl{Time}{59}{polynomial},
+\decl{Time}{115}{P.bound},
+\decl{Logic}{41}{Reduces.resources}.\par
+\noindent\emph{Source completeness.} \decl{Satisfiability}{9}{FO.compile},
+\decl{Satisfiability}{33}{Circuit.correct},
+\decl{Names}{55}{cnf_complete},
+\decl{Verifier}{60}{NP.short},
+\decl{Tableau}{120}{table_iff},
+\decl{Clocked}{53}{machine_np}.\par
+\noindent\emph{Complexity classification.} \decl{Classification}{44}{classification},
+\decl{Reductions}{34}{finite_verifiers},
+\decl{Classification}{48}{machine_hard}.\par
+\noindent\emph{Contraction and history.} \decl{Blocks}{9}{NF.squeeze},
+\decl{ChainBound}{7}{Builds.squeeze},
+\decl{Blocks}{59}{fixed},
+\decl{Blocks}{85}{pair},
+\decl{Ascend}{31}{ends},
+\decl{Ascend}{86}{cap_mono},
+\decl{Largest}{18}{chain},
+\decl{Largest}{67}{max_bound}.\par
+\noindent\emph{Restricted finiteness.} \decl{BinderTest}{72}{exceeds_iff},
+\decl{BinderTest}{77}{included_iff},
+\decl{Slice}{10}{bounded_slice},
+\decl{Slice}{24}{finiteSlice_iff},
+\decl{Slice}{36}{restricted_infinite},
+\decl{Slice}{44}{included_finite},
+\decl{Slice}{59}{Blocks.classify_spec}.\par
+\noindent\emph{Uniform binders.} \decl{SingleInner}{69}{uniform_included},
+\decl{SingleInner}{76}{single_iff},
+\decl{Beyond}{28}{nonregular_decided}.\par
+\noindent\emph{Alternation.} \decl{Alternating}{47}{Alternating.infinite},
+\decl{Limit}{20}{Alternating.height},
+\decl{Limit}{64}{finite_each},
+\decl{Limit}{72}{obstruction}.\par
+\noindent\emph{Reconstruction example.} \decl{Examples}{77}{Examples.provZ},
+\decl{Examples}{80}{Examples.acceptZ}.\par
+\endgroup
+\medskip\noindent Executable tests and replay instructions are in the \href{\repo}{project repository}.
+
 \begin{thebibliography}{99}
-\setlength{\itemsep}{6pt}
 \bibitem{tlca} R. Hindley, submitter.
 \href{https://tlca.di.unito.it/opltlca/opltlcasu9.html}{Decidability of ticket entailment}.
 TLCA Open Problems, Problem 2.
@@ -1246,13 +1890,24 @@ CSL, 2015. Theorems 10 and 15.
 Extended version, 2019. Definition 4.1.
 \bibitem{schmitz} S. Schmitz.
 \href{https://lsv.ens-paris-saclay.fr/Publis/PAPERS/PDF/Schmitz-jsl15.pdf}{Implicational relevance logic is 2-EXPTIME-complete}.
-Author manuscript, p.~15.
+See the discussion of ticket entailment on p.~15 of the author manuscript.
 \bibitem{gabbay} D. M. Gabbay and N. Olivetti.
 \href{https://www.doc.ic.ac.uk/rr2000/DTR97-12.pdf}{Goal-directed proof theory}.
 Fifth draft, 1999. Introduction, discussion of procedure P2.
 \bibitem{sat} R. M. Karp.
 \href{https://doi.org/10.1007/978-1-4684-2001-2_9}{Reducibility among combinatorial problems}.
 In \emph{Complexity of Computer Computations}, 1972, pp.~85--103.
+\bibitem{cook} S. A. Cook.
+\href{https://doi.org/10.1145/800157.805047}{The complexity of theorem-proving procedures}.
+STOC, 1971, pp.~151--158.
+\bibitem{levin} L. A. Levin.
+Universal sequential search problems.
+\emph{Problemy Peredachi Informatsii} 9(3) (1973), 115--116.
+\bibitem{fagin} R. Fagin.
+\href{https://www.cs.umd.edu/users/gasarch/COURSES/752/S26/slides/genspec.pdf}{Generalized first-order spectra and polynomial-time recognizable sets}.
+In \emph{Complexity of Computation}, SIAM--AMS Proceedings 7, 1974.
+\bibitem{tseitin} G. S. Tseitin.
+On the complexity of derivation in propositional calculus.
+1968. English translation in \emph{Automation of Reasoning}, Springer, 1983.
 \end{thebibliography}
-\endgroup
 \end{document}

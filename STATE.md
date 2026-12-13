@@ -15,14 +15,12 @@ The [baseline checkpoint](https://github.com/mhenglein/TLCA-2-ticket-entailment/
 preserves the earlier decision proof. Its 41 files were compared by
 Git blob ID with the remote tree. A separate checkout passed the
 original checks. That snapshot has 18 modules and 22 axiom queries.
-The [previous edition](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/123efd40060c7df475804be02db4725c14004b09) adds sharp forest bounds and minimum search with monitors.
-This edition adds typed examples, a regularity boundary, a decision on
-normal inhabitants at low order and checked bounds. Theorem 13 is a
-mathematical complexity argument with some supporting Lean lemmas.
+The [first extensions](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/123efd40060c7df475804be02db4725c14004b09) add sharp forest bounds and minimum search with monitors.
+The [order-boundary edition](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/596d8339a1b9cc22d8ffac75d5f6ccead7901712) added typed examples, nonregularity, a decision on normal inhabitants through order two and the first paper proof of Theorem 13. Its [Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/3f8aeb1b537eee2a2f205901ad9c740c7576924d) checked the supporting structural lemmas. This edition proves the classification in a precise program model, checks machine hardness, and adds the higher-order results in Theorems 14–16.
 
 The [paper](paper/ticket-entailment.pdf) and [LaTeX source](paper/ticket-entailment.tex)
 cover this decision proof and the extensions. The proof files are pinned
-at [the Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/3f8aeb1b537eee2a2f205901ad9c740c7576924d).
+at [the Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/359f82c30f30b0d8f445251a56249062bdac2f1c).
 For reproduction see the [build commands](README.md).
 
 ## Proof map
@@ -69,9 +67,36 @@ All the following files use the namespace `Ticket.Boundary`, except the forest d
 | Executable decision | [Table](Ticket/Table.lean) proves `classify_spec`. Above order two it returns `none`. [Inhabitants](Ticket/Inhabitants.lean) proves `projection_finite` and `classify_inhabitants` for terms with de Bruijn levels. |
 | Complexity inputs | [Cost](Ticket/Cost.lean) counts rule instances. [Outer](Ticket/Outer.lean) proves `body_iff` after adding missing outer abstractions. [Positions](Ticket/Positions.lean) proves `newest_iff`, `Has.binderFree`, `Reach.valid` and `plug`. |
 
-In the paper, Sections 16 and 17 give the polynomial certificate and
-3-SAT reduction. Neither the full certificate proof nor the reduction
-is formalized. The [separate test](scripts/check_reduction.py) uses
+## Order-two complexity
+
+Theorem 13 uses explicit formula trees, binary atom identifiers and polynomial-time many-one reductions. Each formal language rejects types of order above two. Finiteness includes the empty set of normal inhabitants. The complement of the finiteness language includes over-order inputs.
+
+| Result | What to check |
+| --- | --- |
+| Bounded certificates | [Claims](Ticket/Claims.lean) defines the row checker. [Compile](Ticket/Compile.lean) distributes mandatory positions. [Compress](Ticket/Compress.lean) bounds the number of rows by `2Nd(K+1) + Kd` with `K = 2H + 3d`. [Slots](Ticket/Slots.lean) verifies the guessed bits. |
+| Program and data model | [Algebra](Ticket/Algebra.lean) defines data weights and the closed instruction set. [Weights](Ticket/Weights.lean) proves primitive size bounds. [Time](Ticket/Time.lean) proves `polynomial` for program cost plus output weight. |
+| Classes and source | [Logic](Ticket/Logic.lean) defines `Complexity.NP`, `coNP`, reductions and completeness. [Circuit](Ticket/Circuit.lean), [Satisfiability](Ticket/Satisfiability.lean) and [Names](Ticket/Names.lean) prove `cnf_complete`. [Verifier](Ticket/Verifier.lean) proves `NP.short`, with uniform polynomial bounds even on rejected guesses of admissible length. |
+| Machines | [Tableau](Ticket/Tableau.lean) specifies clocked nondeterministic binary tape acceptance and proves `table_iff`. [Clocked](Ticket/Clocked.lean) proves `TM.machine_np`. The marks need not be functional. |
+| Membership | [Formula](Ticket/Formula.lean) verifies the row test as a bounded formula. [Membership](Ticket/Membership.lean) proves the three upper bounds. |
+| CNF and typing | [Incidence](Ticket/Incidence.lean) includes empty clauses and spare variables. [Generator](Ticket/Generator.lean) checks the program. [Assignment](Ticket/Assignment.lean) and [Interpret](Ticket/Interpret.lean) prove the two directions. [UseBridge](Ticket/UseBridge.lean) connects variable occurrences to provability via `Body.covers_iff`. |
+| Infinitude transfer | [Loop](Ticket/Loop.lean) proves at every order that `Prov A` is equivalent to infinitely many inhabitants at `(a → a) → A` for the final atom a. This raises the order to at most the maximum of two and the original order. |
+| Classification | [Reductions](Ticket/Reductions.lean) proves the target order, signed construction and finite verifiers. [Classification](Ticket/Classification.lean) proves `target_iff`, `classification` and `machine_hard` with the original Hilbert and inhabitant predicates. |
+
+The formal class uses a guessed Boolean relation, fixed bounded tests and list programs. Its completeness theorem has no hardness premise. Lean proves the direction from binary clocked machine languages and gives bounded bit verifiers. The converse simulation of primitive operations, list programs and serialization on bit machines is a mathematical proof in Section 9.6. There is no Lean theorem here identifying the class with another library's NP or bounding the runtime of the Lean evaluator.
+
+## Higher-order finiteness
+
+| Result | What to check |
+| --- | --- |
+| Contraction | [Blocks](Ticket/Blocks.lean) and [ChainBound](Ticket/ChainBound.lean) show that merging adjacent equal positions preserves the typed proof shape and size. The reverse implication can fail. |
+| Bound | [Ascend](Ticket/Ascend.lean) computes a maximum history length using almost fullness. [Largest](Ticket/Largest.lean) derives a node bound by following a largest permitted tree from a leaf upwards. |
+| Restricted decision | [BinderTest](Ticket/BinderTest.lean) implements a finite constraint on stacks of enclosing binder types. [Slice](Ticket/Slice.lean) proves `finiteSlice_iff`. An infinite restricted language is conclusive. For a finite one, `included_finite` requires full coverage. Otherwise `classify` returns `none`. |
+| Sufficient condition | [SingleInner](Ticket/SingleInner.lean) proves `single_iff` for one common type of inner binder. [Beyond](Ticket/Beyond.lean) applies this to the nonregular order-three example. |
+| Limitation | [Alternating](Ticket/Alternating.lean) proves infinitude for a second order-three type. [Limit](Ticket/Limit.lean) proves that every finite choice of stacks captures only finitely many shapes, of height at most `12m+12` for maximum stack length m. |
+
+The computed bound need not be practical. No general finiteness conclusion follows from failure of the inclusion test.
+
+The [separate test](scripts/check_reduction.py) uses
 exact supports and checks reachable cycles among productive goals.
 It agreed with exhaustive truth tables on [1,804 small formulas](checks/reduction.txt).
 It tests both variants for each input. This is independent of the Lean build.
@@ -87,26 +112,26 @@ checks. Lean checks the proofs.
 
 - The [clean build](checks/PASS) used a new output directory, with
   warnings treated as errors. The [manifest](checks/sha256.txt) records
-  the 54 inputs. The script checked them again after the run.
-- The bundled `leanchecker -v Ticket` replayed [all 47 modules](checks/modules.log).
+  the 95 inputs. The script checked them again after the run.
+- The bundled `leanchecker -v Ticket` replayed [all 88 modules](checks/modules.log).
   The [single file](standalone/Standalone.lean) imports only Std. It passed
   [replay with `--fresh`](checks/fresh.log) from an empty environment.
   Both checks use Lean's own kernel. The single file has SHA-256
-  `1869efe61f211bbe67f3f7f679020f2b6398a9b0d26d823815667e3c71deeea2`.
+  `c5b88605d1c0fd3929f24bfb9580e1b678623f8ad234b17442481609645abf04`.
 - [Audit.lean](Audit.lean) checks the schemes, rule and result signatures.
-  Its 102 axiom queries matched the [expected output](scripts/axioms.expected)
+  Its 153 axiom queries matched the [expected output](scripts/axioms.expected)
   in both the [module run](checks/axioms.txt) and the
   [standalone run](checks/standalone-axioms.txt). The decision equivalences,
-  minimum search guarantees, order boundary, typed sharpness and low-order table use exactly
+  minimum search guarantees, order boundary, typed sharpness, low-order table, complexity classification and higher-order decisions use exactly
   `propext`, `Classical.choice` and `Quot.sound`. The termination proof uses classical reasoning.
   `NF.sound`, `prov_iff_has` and `Examples.provZ` use no axioms.
-  The local certificate soundness results use only `propext` and
-  `Quot.sound`. There are no project axioms or admitted proofs.
-- [Smoke.lean](Smoke.lean) passed [47 runtime checks](checks/smoke.txt).
+  The tree checker results `verifyCert_sound` and `Monitor.verify_sound` use only `propext` and
+  `Quot.sound`. The new `Certificate.check_sound` uses all three. There are no project axioms or admitted proofs.
+- [Smoke.lean](Smoke.lean) passed [66 runtime checks](checks/smoke.txt).
   They cover the schemes and rejected formulas, order, sharing, the
   shortcut, direct calls to the general table procedure, minimum sizes,
   invalid certificates, machine constraints, erased shapes, size thresholds
-  and finite and infinite examples. The six [worked calls](research/benchmarks.md) also ran in a copy of the final standalone file. The proof is independent of these examples.
+  and finite and infinite examples. New checks cover empty and repeated clauses, invalid rows, the order bound, stack transitions and both higher-order examples. In the previous edition the six [worked calls](research/benchmarks.md) also ran in a copy of its standalone file. The proof is independent of these examples.
 
 ## Publication record
 
@@ -114,16 +139,14 @@ The proof commit above contains the pinned Lean sources and replay receipts.
 The [current paper](paper/ticket-entailment.pdf) is built only from
 [editable LaTeX](paper/ticket-entailment.tex), using Tectonic 0.17.0,
 bundle `6ffe055852f8faf66c0acbe1a7fb27f87b869a90bad1204f3bf4d9683f597c7c`.
-[Hashes](checks/paper.sha256) cover both files. Each future paper update
-must publish both together on public main, rebuild from a clean source,
+[Hashes](checks/paper.sha256) cover the source, PDF and [standalone source archive](paper/ticket-entailment-source.zip). Each future paper update
+must publish all three together on public main, rebuild from a clean source,
 inspect the PDF and verify the live links.
 
 The 13 December 2026 inventory found only main, no stashes, and no open
 issues or pull requests. No branch or issue needed removal. The old
 Markdown proof and supplement paths now point to the paper and their
-archived versions. Pages 1–6 cover the original decision proof.
-Pages 7–10 cover the earlier extensions. Pages 11–18 cover the follow-up.
-The public PDF path has stayed the same.
+archived versions. Sections 1–3 cover the decision proof, 4–8 the earlier extensions, 9 the classification and 10 higher orders. The verification appendix links to the pinned declarations. The public PDF path has stayed the same. [Repository instructions](AGENTS.md) preserve the release standard. The publication commit is the next commit on main after the proof revision above. The [paper history](https://github.com/mhenglein/TLCA-2-ticket-entailment/commits/main/paper/ticket-entailment.tex) records the publication revisions.
 
 ## Retesting the two slow formulas
 
@@ -163,7 +186,7 @@ of timing.
 The [mathematics review](reviews/mathematics.md) and [Lean review](reviews/lean.md)
 cover the original decision proof. Separate internal Codex reviewers
 also [examined the extensions](reviews/extensions.md) and the
-[follow-up results](reviews/boundary.md). There has been no
+[order boundary](reviews/boundary.md). Separate [reviews of the complexity and higher-order arguments](reviews/complexity.md) cover this edition. There has been no
 external peer review.
 
 This is a Lean verification of a known theorem, using a variant of

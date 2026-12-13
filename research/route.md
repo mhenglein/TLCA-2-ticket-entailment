@@ -39,4 +39,4 @@ different argument. This project uses a variant of Padovani's route.
    accepting states and relate acceptance to ordinary certificates.
 
 The [current status](../STATE.md) maps these steps to the checked declarations.
-The [paper](../paper/ticket-entailment.pdf) gives the arguments. The [follow-up note](novelty.md) distinguishes the mathematical complexity argument from the Lean proofs.
+The [paper](../paper/ticket-entailment.pdf) gives the arguments. The [follow-up note](novelty.md) explains which complexity results Lean checks and which part of the bit-machine simulation remains a paper proof.
