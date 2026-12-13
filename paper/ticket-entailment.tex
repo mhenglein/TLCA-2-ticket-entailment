@@ -1,0 +1,768 @@
+% Build with Tectonic 0.17.0. See README.md for the reproducible command.
+% All bibliography entries, notation and figures are in this file.
+\documentclass[11pt,a4paper]{article}
+\usepackage[left=26mm,right=26mm,top=25mm,bottom=25mm,headheight=23pt,headsep=8mm,footskip=12mm]{geometry}
+\usepackage{lmodern,amsmath,amssymb,booktabs,xcolor,fancyhdr}
+\usepackage[unicode,colorlinks=true]{hyperref}
+\definecolor{ink}{HTML}{172F40}
+\definecolor{sea}{HTML}{006962}
+\definecolor{mute}{HTML}{496273}
+\definecolor{line}{HTML}{A9C6C1}
+\hypersetup{pdftitle={Deciding implicational ticket entailment in Lean 4},
+ pdfauthor={TLCA 2 project},pdfsubject={Normal proofs, sharp subsequence tests and finite-state constraints},
+ linkcolor=sea,citecolor=sea,urlcolor=sea}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{sea}\bfseries TLCA 2\quad\textmd{Ticket entailment}}
+\fancyhead[R]{\sffamily\small\color{mute}\nouppercase{\rightmark}}
+\fancyfoot[L]{\sffamily\footnotesize\color{mute}Lean 4.33.1\qquad 13 December 2026}
+\fancyfoot[R]{\sffamily\small\bfseries\color{sea}\thepage}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{line}\leaders\hrule height 0.5pt\hfill}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 0.6pt minus 0.5pt}
+\setlength{\emergencystretch}{1.4em}
+\setlength{\abovedisplayskip}{7pt}
+\setlength{\belowdisplayskip}{7pt}
+\linespread{1.065}
+\raggedbottom
+\newcommand{\partpage}[2]{\clearpage\markright{#1}\section{#2}}
+\newcommand{\lead}[1]{\par\smallskip{\sffamily\bfseries\color{ink}#1}\par\nobreak\vspace{-2pt}}
+\newcommand{\claim}[1]{\textcolor{sea}{\sffamily\bfseries #1}\enspace}
+\newcommand{\proof}{\textit{Proof.}\enspace}
+\newcommand{\done}{\unskip\nobreak\hfill\(\square\)}
+\newcommand{\code}[1]{{\small\ttfamily\detokenize{#1}}}
+\newcommand{\anchorline}[1]{\par\vfill{\color{line}\hrule}\vspace{4pt}{\small\color{mute}\sffamily Lean\quad #1\par}}
+\newcommand{\arr}{\mathbin{\to}}
+\newcommand{\plain}{\mathsf P}
+\newcommand{\flex}{\mathsf R}
+\newcommand{\nf}{\mathsf N}
+\newcommand{\neut}{\mathsf E}
+\newcommand{\T}{\mathsf T}
+\newcommand{\sq}{\mathrel{\sqsubseteq}}
+\newcommand{\mc}[1]{\mathcal{#1}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\ang}[1]{\langle #1\rangle}
+\newcommand{\abs}[1]{\lvert#1\rvert}
+\newcommand{\pair}[2]{\ang{#1,#2}}
+\newcommand{\cmerge}[3]{#1\mathbin{\bowtie}#2=#3}
+\newcommand{\rmerge}[3]{#1\mathbin{\bowtie_{\!r}}#2=#3}
+\newcommand{\repo}{https://github.com/mhenglein/TLCA-2-ticket-entailment}
+\begin{document}
+\markright{Decision theorem}
+{\sffamily\color{sea}\small\bfseries RESEARCH PAPER\qquad\textmd{Formal verification and extensions}}\par
+\vspace{5pt}
+{\sffamily\bfseries\color{ink}\fontsize{24}{28}\selectfont
+Deciding implicational ticket\\entailment in Lean 4\par}
+\vspace{2pt}
+{\sffamily\color{mute}TLCA 2 project \quad\textbar\quad 13 December 2026}\par
+\vspace{7pt}
+\claim{Abstract.}
+We verify the known decision theorem for implicational ticket entailment.
+The procedure searches normal proofs over lists of exactly the used
+hypotheses. A finite test on labelled forests decides when to stop a
+branch. We prove two sharp length bounds for this test and its underlying
+subsequence argument. We also compute a smallest normal proof and decide
+whether a given finite-state machine accepts any normal proof of a type.
+All these statements have Lean proofs. We distinguish the verification
+from prior proofs and make no claim of priority.
+
+\lead{The question}
+In TLCA Problem 2, Hindley asks a question attributed to Meyer
+\cite{tlca}. Formulas are finite trees of numbered atoms and implication.
+Arrows associate to the right. Let \(\mathrm{Prov}(A)\) mean derivability
+from the following schemes by modus ponens alone.
+\[
+\begin{array}{r@{\quad}l}
+\mathrm I   & A\arr A\\
+\mathrm B   & (A\arr B)\arr(C\arr A)\arr C\arr B\\
+\mathrm B'  & (A\arr B)\arr(B\arr C)\arr A\arr C\\
+\mathrm W   & (A\arr A\arr B)\arr A\arr B
+\end{array}
+\]
+\claim{Theorem 1.}
+For every formula \(A\), \code{decideTicket} terminates. It returns true
+exactly when \(\mathrm{Prov}(A)\), equivalently when some closed application
+term built from \(\mathrm B,\mathrm B',\mathrm I,\mathrm W\) has simple type \(A\).
+The false answer excludes every such derivation.
+
+\lead{A first example}
+For \(f:A\arr A\arr B\) and \(x:A\), consider \(f\,x\,x\).
+Write contexts newest first. The first application uses \([f]\) and
+\([x]\), together covering \([x,f]\). The second uses \([x,f]\) and
+\([x]\), sharing the newest position. Both times the right child uses
+that position. Abstract \(x\), then \(f\), to obtain W.
+A proof of \(p\arr q\arr p\) would have to use both atomic
+hypotheses in a normal proof of \(p\). Neither can take an argument.
+A variable alone uses only one position, even when \(p=q\).
+
+\lead{Provenance}
+We follow Padovani's normal-inhabitant approach \cite{padovani}.
+The distinction between a difficulty in a sequent reconstruction and
+the decision theorem itself is discussed on page~\pageref{history}.
+
+\anchorline{\code{Ticket.ticket_iff}, \code{negative_iff}, \code{combinators_iff}, \code{decision}}
+
+\partpage{Exact contexts}{Exact contexts and normalization}
+A context is a word of types. Equal letters at different positions
+represent different used variables. A cover \(\cmerge{l}{r}{z}\) assigns
+every position of \(z\) to the left, the right, or both. The two
+projections must spell \(l,r\) in order. A right cover
+\(\rmerge{l}{r}{z}\) assigns the first position to the right whenever
+\(z\ne\eps\). These are relations, since assignments need not be unique.
+
+A neutral proof \(\neut(z,B)\) starts from a variable and may take
+arguments. A normal proof \(\nf(z,B)\) is neutral or an abstraction.
+Each displayed rule costs one node, including the change of mode.
+\[
+\frac{}{\neut([A],A)}
+\qquad
+\frac{\neut(l,A\arr B)\quad \nf(r,A)\quad \rmerge{l}{r}{z}}
+     {\neut(z,B)}
+\qquad
+\frac{\neut(z,B)}{\nf(z,B)}
+\qquad
+\frac{\nf(Az,B)}{\nf(z,A\arr B)}
+\]
+Here \(Az\) prepends a letter. A closed proof has context \(\eps\).
+The two modes prevent a function introduced by abstraction from heading
+an application. This is the normal calculus used for all size claims.
+
+\lead{From normal proofs to the schemes}
+Close a sequent by discharging its context head first. I handles a
+variable. Abstraction already has the required closure. For application,
+induct on the combined context. Use modus ponens at length zero.
+B transports a theorem through any common remaining hypotheses.
+
+Suppose a first letter \(C\) is used only on the right. The tails have
+an ordinary cover. When its right side takes the new head, use B to
+transform the function into a map from \(C\arr A\) to \(C\arr B\) and
+recurse. An empty tail also permits this step. Otherwise use B$'$ on
+the argument of type \(C\arr A\) to get a map from \(A\arr B\) to
+\(C\arr B\), and recurse with the sides exchanged. For a shared first
+letter use B$'$ on the right input and apply the right-only calculation
+to the copy on the left. This yields \(C\arr C\arr B\) under the tails.
+Apply W there to identify the two copies.
+
+\lead{From the schemes to normal proofs}
+Each scheme has a closed normal proof. For modus ponens normalize a cut
+of argument type \(D\) under a right cover. Induct on the size of \(D\).
+A neutral function takes an argument directly. For an abstraction
+substitute the argument proof, of context \(u\), into its body.
+
+In the body leave a context unchanged or replace \(pDt\) by \(po\),
+where \(\rmerge{t}{u}{o}\). A binder extends the prefix \(p\). At an
+application keep the prefix assignments and give \(u\) to each side
+using the replaced position. Suffix positions shared by \(t,u\) keep
+their old assignments and gain those of \(u\). With an empty prefix
+the right side receives \(u\), hence the new first position if one exists.
+
+Induct on the body. The replaced variable gives the argument proof.
+A neutral proof stays neutral or becomes normal at a type of size at
+most that of \(D\). In the latter case an exposed function \(X\arr Y\)
+requires a new cut at the strictly smaller \(X\). Its result \(Y\)
+still satisfies the bound. This proves closure under modus ponens.
+Labelling axioms by combinators and modus ponens by application proves
+the term equivalence, with erasure for the converse.
+\anchorline{\code{NF.sound}, \code{RMerge.replace}, \code{cut}, \code{Prov.normal}, \code{prov_iff_has}}
+
+\partpage{Replacement}{Forests and a replacement lemma}
+Fix the finite set \(S\) of subformulas of the input. A neutral result
+lies on the right spine of a used variable type, obtained by removing
+zero or more leading arguments. An application therefore chooses its
+argument type from a subformula. Reading abstraction backwards introduces
+only a subformula. Starting at a closed goal, all rule choices at each
+goal are finite, and every type stays in \(S\).
+
+\lead{Two ways to read a forest}
+A forest is an arbitrary finite expression built with the following
+constructors. A plain reading is written \(\plain(F,w)\).
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Forest & Plain reading\\
+\midrule
+Empty & The empty word \(\eps\)\\
+Leaf of type \(D\) & The singleton \([D]\)\\
+Parallel pair \(F\parallel G\) & A cover by readings of \(F,G\)\\
+Application \(D(F,G)\) & A right cover by readings of \(F,G\)\\
+\bottomrule
+\end{tabular}
+\end{center}
+A flexible reading \(\flex(F,w)\) uses the same clauses, with one extra
+choice. At \(D(F,G)\) choose any application of label \(D\) in the
+subtree, possibly the root itself. Read its two children flexibly and
+take a right cover. Call this choice a jump. Plain readings are flexible.
+A forest need not be the image of a typed proof.
+
+\claim{Replacement lemma.}
+Suppose the context and result of a proof of size \(n\) are over \(S\).
+There is a forest over \(S\) reading that context plainly.
+Every flexible reading of this forest is the context of a proof of
+the same mode and result type with at most \(n\) nodes.
+
+\proof
+In addition, keep a justification for every application occurrence.
+Flexible readings of its two children under a right cover must yield
+a neutral proof of the labelled conclusion within the size bound.
+A variable gives a leaf. For an application join the forests under a
+node labelled by the result type. The two induction hypotheses and
+the application rule justify the root. Old nodes retain their
+justifications. This covers every possible jump. A change of mode
+keeps the forest and adds one proof node.
+
+At abstraction remove the first letter of the given plain reading.
+At a leaf replace it by the empty forest. In a parallel pair recurse
+on each child using the letter. At an application recurse on the right
+and also on the left if it shares the letter. Replace this application
+by a parallel pair. The projections on the remaining positions now
+form an ordinary cover.
+
+Every flexible reading of the remainder lifts to one of the original
+by restoring the letter with the old assignments. In particular the
+right child again has the required first position at a restored
+application. Retained application occurrences keep their justifications.
+Abstract the restored letter to finish the proof.\done
+\anchorline{\code{NF.head}, \code{Goal.breakdown}, \code{discharge}, \code{NF.witness}}
+
+\partpage{Short tests}{Fitting a reading inside another word}
+Write \(u\sq w\) when \(u\) is a subsequence of \(w\), with gaps allowed.
+A word is \emph{reduced} if consecutive letters differ. The restriction
+applies to the selected letters. Thus \(aba\) counts as a test, whereas
+the subsequence \(aa\) does not. Set
+\[
+ \T_k(w,v) \iff
+ \forall t\sq w,\quad t\text{ reduced and }\abs{t}\le k
+     \ \Longrightarrow\ t\sq v.
+\]
+Fix a list \(T\) of \(m\) application labels. The following lemma places
+no restriction on leaf labels. For termination take \(T=S\).
+
+\claim{Fitting lemma.}
+If the application labels of \(F\) are in \(T\), then
+\[
+ \plain(F,w)\ \land\ \T_{m+1}(w,v)
+ \quad\Longrightarrow\quad
+ \exists u\sq v,\ \flex(F,u).
+\]
+The conclusion can leave positions of \(v\) unused. This is important
+when other branches already cover those positions.
+
+\lead{Keeping the first position}
+Call the conclusion at bound \(k\) weak fitting. Suppose it holds for all
+forests over a fixed list. Structural induction gives a stronger form
+at the same bound,
+\[
+ \plain(F,aw)\ \land\ \T_k(aw,av)
+ \quad\Longrightarrow\quad
+ \exists u\sq v,\ \flex(F,au).
+\]
+At a parallel pair, choose a child using the head. At an application
+choose the right child. Fit this child preserving the head by induction,
+and fit the other weakly inside \(av\). The tests restrict to each
+child because its reading is a subsequence of the parent reading.
+Unite their selected positions. The distinguished side supplies the
+first letter even when both use it. The leaf case is immediate.
+
+\lead{Why adjacent repeats can be dropped}
+\proof
+Induct on \(m\), then on the forest. The empty forest is immediate,
+and a leaf needs one letter. At a parallel pair fit both children
+and unite the selected positions. At an application labelled \(D\),
+choose a deepest occurrence of \(D\). Its plain reading \(t\) is a
+subsequence of \(w\). Neither of its children has an application
+labelled \(D\). For \(t=\eps\) use the empty reading there.
+
+Otherwise \(t=at'\). Choose the first occurrence of \(a\) in \(v\)
+and let \(v'\) be the suffix after it. Then \(\T_m(t,av')\) holds.
+Indeed, a reduced test starting with \(a\) already fits there. Any
+other test, including the empty one, fits inside \(t'\). Prefix it
+by \(a\). This is still reduced and has length at most \(m+1\), so
+the original test fits after the chosen \(a\).
+
+Remove \(D\) from the label list. By the outer induction fit the right
+child preserving the head and the left one weakly into \(av'\).
+The union gives a right cover inside \(v\). Jump from the original
+root to this occurrence of \(D\).\done
+
+For example, \(\T_1(aa,a)\) holds while \(\T_1(a,\eps)\) fails. Removing
+the shared head before testing would lose the option of reusing it.
+\anchorline{\code{Tests.first}, \code{strong_of_weak}, \code{reducedWeak}, \code{weak}}
+
+\partpage{The finiteness argument}{Almost fullness of forest comparison}
+Define \(F\preceq G\) by requiring every plain reading of \(F\) to be
+a flexible reading of \(G\) on the \emph{same} word. A relation is
+\emph{almost full} if every infinite sequence has a related pair in
+increasing order of indices. We require no transitivity.
+
+\claim{Forest lemma.}
+On forests over the finite alphabet \(S\), the relation \(\preceq\)
+is almost full.
+
+\lead{Three facts about infinite sequences}
+\textbf{Intersection.} In any infinite sequence under an almost-full
+relation some entry has infinitely many later matches. Otherwise choose
+successive entries past all remaining matches of those already chosen.
+This would give a bad sequence, one with no related pair. Repeating
+on just the later matches gives an infinite subsequence homogeneous
+for the first relation. Apply a second almost-full relation there.
+
+\textbf{Minimal bad sequences.} Suppose a match to a child lifts to
+a match to its parent, and children have smaller natural rank. If the
+relation fails to be almost full, choose successively a least-rank
+next entry still allowing a bad continuation. The resulting sequence
+is bad. The union of its immediate children is almost full. Otherwise
+give each member of a bad child sequence a parent index. Start its tail
+at a child having least parent index \(j\). Prepend the original prefix
+strictly before \(j\). Any mixed match would lift to an original match.
+We have a smaller entry at \(j\) with a bad continuation, a contradiction.
+
+\textbf{Lists.} Subsequence embedding using any almost-full relation is
+almost full on finite lists. Take the tail as child in the preceding
+argument. No entry of a bad sequence can be empty. Intersect matches
+on heads and tails to obtain a match of lists. This is the form of
+Higman's lemma used here.
+
+\lead{Proof of the forest lemma}
+Flatten only empty forests and parallel pairs to lists of roots.
+Record the reduced subsequences through length \(\abs{S}+1\) of a word
+as its profile. Record for each forest the set of profiles of all
+its plain readings. There are finitely many possible records.
+
+Assume first that comparison is almost full on a collection of roots.
+Use the list and intersection facts to find two forests of these roots
+with both an embedding of their lists and equal records. Given an earlier
+plain word \(w\), the matched roots of the later forest can read exactly
+their assigned positions. For the unmatched roots take the later plain
+reading with the same profile as \(w\). The fitting lemma gives a flexible
+reading inside \(w\). Keep only its unmatched projections. Sharing
+positions with the matched roots leaves the union exactly \(w\).
+
+For roots, relax comparison to allow a match at any application with
+the required root label inside the later tree. Give a left leaf every
+match. With equal root labels and constructors this implies ordinary
+comparison by a jump or identical leaves. The relaxed relation lifts
+from any component of either child to its parent. Rank by node count.
+In a minimal bad sequence the component children are almost full.
+Intersect with root-label equality and apply the forest argument to
+both child lists. Intersect again with root-label equality. This gives
+a match already at the roots, a contradiction. Apply the list argument
+once more to all forests.\done
+\anchorline{\code{AF.inter}, \code{AF.higman}, \code{padSpan}, \code{afForest}}
+
+\partpage{Decision procedure}{The branch test and the decision proof}
+Record every earlier goal on a branch. For the new goal with context
+\(w\), let \(H\) be the finite list of earlier contexts with the same
+mode and result type. Require the result type to belong to \(S\).
+The remaining test is the existence of a \emph{separator},
+\[
+  \exists F\text{ over }S,\qquad
+  \plain(F,w)\ \land\ \forall v\in H,\ \neg\flex(F,v).
+\]
+The test asks about arbitrary finite forests. It needs no proof of the
+current goal. Every word read by such a forest is over \(S\).
+
+\lead{Deciding separation}
+On all subsequences of \(w\) and the words in \(H\), store the Boolean
+answers for plain and flexible reading. In addition, for every \(D\in S\)
+store whether an application labelled \(D\) anywhere in the forest
+can read the word by a right cover of flexible child readings. Each
+constructor's table is determined by its child tables. Covers use only
+subsequences. The extra query is the disjunction of a possible match
+at the root and the corresponding queries below it.
+
+Start with no representatives. Generate the constants and apply all
+binary constructors to existing representatives. Return success if any
+candidate separates. Otherwise add a representative of one unseen
+table. Each addition strictly decreases the finite number of missing
+Boolean tables. If no addition is possible, induction on forests shows
+that every table is represented. Failure is then conclusive. Section~\ref{short}
+gives a way to avoid tables for short contexts.
+
+\lead{Proof of Theorem 1}
+\textbf{Termination.} An infinite allowed branch would give one
+separating forest per goal. Intersect forest comparison with equality
+of mode and type, a finite test. An earlier and a later position satisfy
+both comparisons. The earlier plain context is then a flexible reading
+of the later forest, contradicting separation. If some history were
+inaccessible, a succession of inaccessible extensions would give such
+a branch. This proves well-foundedness even before restricting to
+extensions given by actual proof rules.
+
+\textbf{Soundness.} When the branch test succeeds, try the finite rule
+list. A rule succeeds when all its premises succeed. Induct on the
+well-founded relation to reassemble a normal proof from these successes.
+The translation on page~2 gives a Hilbert derivation at the root.
+
+\textbf{Completeness.} Suppose a goal has a proof of size \(n\), and
+every proof of every ancestor has size strictly greater than \(n\).
+Its forest passes the test by replacement. A forbidden reading would
+produce an ancestor proof of size at most \(n\). Choose a smallest proof
+of the goal. Each premise of its first rule has a proof smaller than
+every proof of the current goal and of every older goal. The induction
+hypothesis applies with the extended history. The root has no ancestors.
+Normalization now gives the result for every Hilbert derivation.\done
+\anchorline{\code{key_eq}, \code{saturate}, \code{noPath}, \code{termination}, \code{search_sound}, \code{search_complete}}
+
+\partpage{Two sharp bounds}{Short contexts and sharp bounds}\label{short}
+A \emph{squeeze} of \(w\) shortens each maximal run of equal letters
+to a positive length at most its original length. It preserves run
+order. Thus \(aabba\) can become \(aba\), but \(aba\) cannot become \(ba\).
+
+\claim{Theorem 2.}
+Let \(w\) be over an alphabet \(S\) of \(m\) distinct letters. If
+\(\abs{w}\le m+1\), a separator exists exactly when \(H\) contains
+no squeeze of \(w\). The obstruction works at every length.
+
+\proof
+When two adjacent equal positions merge, assign the merged position
+to the union of their sides. Each child retains its projection or merges
+two adjacent copies. The first position still goes to the right when
+required. Induction preserves plain and flexible readings under squeezes.
+
+Conversely, a chain for \(aw\) puts the tail's chain on the left and
+a leaf \(a\) on the right, under a fresh application label. Use an empty
+forest or a leaf for lengths zero and one. There is one label per gap.
+No deeper occurrence of the label permits a jump. The right leaf forces
+the first position. The tail either follows or shares it. These are
+exactly the choices of a squeeze. The chain reads the original plainly
+and avoids all forbidden words at once.\done
+
+For longer contexts the program can still reject a squeeze. It next
+tries the parallel forest of leaves spelling the requested word. This
+reads the word plainly. If it fails to separate, use the general tables.
+
+\lead{A converse to fitting}
+\claim{Theorem 3.}
+Fix \(m\) distinct application labels, allowing arbitrary leaf letters.
+For words \(w,v\), the following property is equivalent to \(\T_{m+1}(w,v)\).
+For every forest using only the allowed application labels, if the
+forest reads \(w\) plainly it can read some subsequence of \(v\) flexibly.
+
+\proof
+Sufficiency is the fitting lemma. For a reduced test \(t\sq w\) of
+length at most \(m+1\), put its chain in parallel with leaves spelling
+\(w\). It reads \(w\) plainly by sharing positions. The only squeeze
+of \(t\) is itself. Hence every flexible reading contains \(t\).\done
+
+Let \(A_m\) alternate from \(a\) for \(m+1\) letters and let \(P_m\)
+concatenate \(m\) pairs, switching between \(ba\) and \(ab\), starting
+with \(ba\). Take \(a\ne b\). Every binary word through length \(m\)
+fits inside \(P_m\), one letter per pair. But \(A_m\) cannot fit.
+The first \(a\) must skip the first \(b\). Even the earliest match
+leaves the same problem with one fewer pair and exchanged letters.
+At zero pairs the target is empty. Therefore \(P_m A_m\) and \(P_m\)
+agree on \emph{all} tests through length \(m\), yet transfer fails.
+
+Now forbid every subsequence of each \(v\in H\). A separator for \(w\)
+over \(S\) exists exactly when every \(v\) misses a reduced test of
+\(w\) through length \(m+1\). Necessity follows by fitting. For sufficiency
+put one missing test's chain per \(v\) in parallel with the leaves of
+\(w\). Jumps cannot cross parallel branches. For \(a,b\in S\) take
+\(w=A_{m+1}\) and forbid all subsequences of \(P_{m+1}\). No squeeze
+is forbidden, yet separation fails. Thus the equivalence can fail at length
+\(m+2\). For \(m=2\) use \(abab\) and the subsequences of \(baabba\).
+\anchorline{\code{short_solution}, \code{transfer_iff}, \code{solution_domain_iff}, \code{Sharp.short_limit}}
+
+\partpage{Certificates}{Computing a smallest normal proof}
+A proof of existence can be erased during computation. To return a
+witness we use a separate tree data type \code{Cert}. Each node stores
+a goal, consisting of mode, context and result type. A node has zero,
+one or two ordered children. For a proposed tree the checker requires
+the requested root goal and compares each list of child goals to the
+local rule list. It checks existence of a cover without committing to
+a particular assignment between equal positions.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Node & Local rule & Cost\\
+\midrule
+Leaf & Variable & \(1\)\\
+One child & Abstraction or change of mode & \(n+1\)\\
+Two children & Application & \(n+m+1\)\\
+\bottomrule
+\end{tabular}
+\end{center}
+Here \(n,m\) count the child nodes recursively. A smallest proof of
+\(p\arr p\) has three nodes. Its root is an abstraction, its only
+child changes mode and its leaf is a variable with context \([p]\).
+The count is for normal sequent proof trees. The corresponding measures
+for Hilbert proofs, combinatory terms and bare lambda syntax are different.
+
+\claim{Theorem 4.}
+For every \(A\), \code{minimumProof} returns no certificate exactly when
+\(\neg\mathrm{Prov}(A)\). If it returns \(c\), the local checker accepts
+\(c\) at \(A\), there is a closed normal proof of exactly \(\abs c\)
+nodes, and every closed normal proof of \(A\) has at least \(\abs c\)
+nodes.
+
+\lead{Validity and size}
+\proof
+Invert the rule list according to the number of children. At a variable
+there is a singleton context matching the conclusion. At a unary node
+the child mode distinguishes abstraction from change of mode. At a
+binary node the children have the required function and argument types
+under a right cover. Induction builds a proof of exactly the checked
+size. The checker has no ancestor test.
+
+The search uses the same well-founded relation as the Boolean program.
+For every listed rule whose children all succeed, assemble their
+certificates and add one node. Pick a least-cost success, keeping a
+successful input when there is a tie. Induction proves that the result
+has the requested root and satisfies the local checks.
+
+\lead{Why pruning preserves the minimum}
+For a proof of size \(n\) assume every ancestor proof is larger.
+Replacement permits search at the goal. Choose a mathematically smallest
+proof, of size \(m\le n\). Each child proof is smaller than every proof
+of the current goal and all older goals. Induction at the extended
+history supplies child certificates at most as large as these proofs.
+Putting them together costs at most \(m\). The chosen result can cost
+no more. At the root this applies to every normal proof. Normalization
+and soundness give the claim for absence of a certificate.\done
+
+Validity alone does not certify optimality. Optimality uses the theorem
+about the search that returned the certificate.
+\anchorline{\code{best_sound}, \code{best_bound}, \code{verifyCert_normal}, \code{minimumProof_correct}, \code{minimumProof_none}}
+
+\partpage{Constrained search}{Finite-state conditions on proofs}
+Let a monitor \(M\) have states \(Q=\{0,\ldots,d-1\}\), deterministic
+transitions and a set of final states. It assigns a state to each node
+of a normal proof tree from the bottom up. For variable type \(A\),
+result type \(B\) and ordered child states \(i,j\), the transitions have
+the following inputs.
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Rule & Transition\\
+\midrule
+Variable & \(\delta_{\rm var}(A)\)\\
+Change of mode & \(\delta_{\rm neu}(B,i)\)\\
+Abstraction with domain \(A\) and body type \(B\) & \(\delta_{\rm lam}(A,B,i)\)\\
+Application with argument \(A\) and result \(B\) & \(\delta_{\rm app}(A,B,i,j)\)\\
+\bottomrule
+\end{tabular}
+\end{center}
+For a fixed formula only its finitely many subformulas are observed.
+The transitions cannot inspect variable names, whole contexts or the
+sharing choices made by a cover. The input uses total transition
+functions. The root state determines acceptance.
+
+\claim{Theorem 5.}
+For any \(M,A\), \code{M.decideConstrained} terminates and returns true
+exactly when
+\[
+ \exists c,\qquad \mathrm{verifyCert}(A,c)=\mathsf{true}
+ \quad\land\quad \mathrm{eval}_{M}(c)\in Q_{\rm final}.
+\]
+The quantified certificate is ordinary. The algorithm \code{M.synth}
+returns a smallest accepted proof with states recorded at its nodes
+when one exists. If every state is final, the decision agrees with
+\(\mathrm{Prov}(A)\).
+
+\proof
+Add a state to each normal rule. Forgetting it recovers the ordinary
+proof at the same cost. Conversely, evaluation annotates any ordinary
+proof. Induction on checked ordinary certificates and on annotated proofs
+gives both translations with the exact node count and root state.
+
+Pair each result type with its output state. The implementation uses
+\(A\arr\mathrm{atom}(i)\) as an injective code for \((A,i)\). The
+enlarged palette consists of \(S\) and all such codes over \(S\times Q\).
+A code may equal an ordinary hypothesis type. Leaves and applications
+are distinct constructors. Search starts at a marked goal and enumerates
+only marked premises. This invariant makes decoding safe. Contexts keep
+their original types.
+
+Label applications by these pairs. The replacement proof works again.
+A jump preserves both the result type and its required state. The chosen
+occurrence supplies its own valid transition. At abstraction the
+discharge argument restores the letter and child state. No monotonicity
+assumption on \(M\) is needed.
+
+Enumerate all tuples of child states for each ordinary rule. Retain
+exactly those producing the requested parent state. Apply the same
+well-founded search and minimum argument over this finite palette.
+Minimize over all final root states. The translations above prove the
+displayed equivalence. The marked checker is \code{M.verify}.\done
+\anchorline{\code{Deriv.witness}, \code{checked}, \code{synth_correct}, \code{accepts_iff}, \code{certificate_iff}}
+
+\partpage{A worked family}{One fixed type, unbounded minimum cost}
+For an atom \(p\) keep the type \(J_p=(p\arr p)\arr p\arr p\) fixed.
+Require at least \(b\) applications. Use \(b+1\) states. A variable
+produces zero and both unary rules keep their child's state. An
+application produces \(\min(b,i+j+1)\). Accept just state \(b\).
+Induction shows that the computed state is the number of applications
+capped at \(b\).
+
+\claim{Theorem 6.} For every \(p,b\), the search returns a certificate
+at \(J_p\) with the following exact minimum number of normal rules.
+\[
+  \mathrm{minimum}(p,b)=
+  \begin{cases}
+    3 & b=0,\\
+    3b+4 & b\ge 1 .
+  \end{cases}
+\]
+\begin{center}
+\begin{tabular}{@{}clc@{}}
+\toprule
+Minimum applications & Witness in lambda notation & Nodes\\
+\midrule
+0 & \(\lambda f.\, f\) & 3\\
+1 & \(\lambda f\,x.\,f\,x\) & 7\\
+2 & \(\lambda f\,x.\,f\,(f\,x)\) & 10\\
+\(b\ge 1\) & \(\lambda f\,x.\, f^b x\) & \(3b+4\)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\lead{Lower bound}
+\proof
+A neutral proof in state \(i\) costs at least \(3i+1\). A normal one
+costs at least \(3i+2\). Prove both by induction. Application combines
+one of each and adds a node. The cap can only lower the required bound.
+
+A closed neutral proof would require a variable, so first abstract \(f\).
+In the singleton context \(f:p\arr p\) a neutral proof of \(p\arr p\)
+can only be \(f\). Its first application would give the atom \(p\).
+This case costs three with zero applications. A positive threshold
+forces a second abstraction. The normal body costs at least \(3b+2\),
+giving at least \(3b+4\) in total.
+
+\lead{Attainment}
+For \(b=0\) take the identity on functions. For positive \(b\), begin with
+\(f\,x\). Each further application of \(f\) shares \(f\) across both
+branches and uses \(x\) on the right. It adds a variable, an application
+and a change of mode. The two abstractions give the claimed number.
+Apply minimum search from Theorem 5.\done
+
+\lead{What the example shows}
+Testing only an unconstrained smallest proof would fail already at
+\(b=1\). A bound depending only on the formula cannot cover the smallest
+accepted proof as the condition varies. Bimb\'o and Dunn already used this
+type to illustrate multiple inhabitants \cite{extract}. Our statement
+quantifies over the threshold and uses the rule count defined here.
+It gives no general decision for infinitude of the set of inhabitants.
+\anchorline{\code{eval_atLeast}, \code{atLeast_iff}, \code{iterator_cost}, \code{iterator_attained}, \code{iterator_minimum}}
+
+\partpage{Related work}{Prior proofs and the scope of verification}\label{history}
+The original problem is recorded as solved \cite{tlca}. Padovani's
+proof \cite{padovani} uses normal hereditarily right-maximal inhabitants,
+blueprints, shortening, compact shadows and an almost-full relation.
+In particular the use of minimum inhabitants predates this work. We
+use exact-context sequents, discharge on forests, reduced tests and
+finite saturation. We prove the tree comparison by a minimal bad
+sequence argument. We prove the decision theorem directly. Our formal statements do not
+cover every intermediate result in the article.
+
+\lead{The sequent reconstruction question}
+Bimb\'o and Dunn \cite{bd} flatten ordered antecedents and use finite
+multiset search. They try to reconstruct ticket proofs from retained
+irredundant proofs. Lemma 11 requires at least one recoverable proof to
+survive whenever the formula is a theorem. A proof of this existential
+claim would suffice. Recovering the particular proof one started with
+is a stronger requirement.
+
+Dawson and Gor\'e \cite{dg} identified an obligation at step 12 of their
+Figure 4. Passing to an irredundant proof can delete subproofs and move
+contractions relative to left implication. Rearranging a retained proof
+does not in itself show that any retained proof can be lifted. This
+concerns the justification of rejection in that approach. The independent
+decision theorem is unaffected.
+
+Fitelson \cite{fitelson} specifies synchronized reconstruction, gives a
+counterexample \(Z\) for that specification, and repairs the search by
+distinguishing kinds of producer when shortening. We examined the
+companion paper and its Isabelle statements. We did not rebuild Isabelle.
+The counterexample to reconstruction and the repair are outside the
+Lean claims. We check the positive Hilbert certificate for \(Z\) in Lean
+and independently run the Boolean procedure. For distinct atoms \(a,c,d\),
+\[
+ \begin{gathered}
+ K=c\arr c,\qquad U=K\arr d,\qquad R=U\arr(U\arr d)\arr d,\\
+ Z=K\arr(R\arr a)\arr((K\arr a)\arr a)\arr a .
+ \end{gathered}
+\]
+
+\lead{Related ideas and limits}
+Equality of bounded scattered-subword profiles is Simon's congruence
+\cite{simon}. Languages unchanged by contracting adjacent equal letters
+are studied in \cite{idempotent}. Here the fitting test is directional
+and drops repeats only within selected tests. Exact readings are closed
+under shortening equal runs, but a leaf reading \(a\) cannot read \(aa\).
+
+Finite tree constraints also occur in synthesis by finite combinatory
+logic \cite{fcl}. For the present calculus the needed step is that
+changing the exact context preserves the state of a replaced proof.
+We make no assertion that the entire proof language is regular. Our
+bounds concern arbitrary forests, without assuming that every forest
+or every history occurs during proof search.
+
+\anchorline{\code{Examples.provZ} checks the Hilbert certificate.\quad \code{Examples.acceptZ} uses completeness.}
+
+\partpage{Verification}{Reproduction and evidence}
+The \href{\repo/tree/24ad406aec6497dcda0e4deb9cc95c831ca65eaa}{pinned source tree}
+contains the proof, test harness and exact axiom inventory.
+The standalone file imports only the bundled \code{Std} library.
+With Lean 4.33.1 and Python 3.9 or later, run the following commands
+from the repository root.
+\begin{quote}\ttfamily\small
+lean -DwarningAsError=true standalone/Standalone.lean\\
+python3 scripts/verify.py
+\end{quote}
+The clean run used Lean commit
+\code{819816b2e0a3bf405af45ae5c7af2491d8f5bee6}.
+It checked 36 inputs, replayed 29 modules and replayed the standalone
+proof from an empty kernel environment. All 50 axiom queries agreed in
+both forms. The decision and optimality theorems use precisely
+\code{propext}, \code{Classical.choice} and \code{Quot.sound}.
+The local certificate soundness proofs use only the first and last.
+The program computes without user-supplied fuel. The termination
+argument is classical. Both replays use Lean's kernel.
+
+All 33 runtime checks passed. Two earlier examples had exceeded a
+30-second limit. With the short-context test, the reversed application
+\(((a\arr b)\arr b)\arr a\arr b\) for distinct atoms was rejected,
+and \(Z\) was accepted. Trying the argument side of each tail position
+before the function side preserved the available covers. With this
+order the two decisions took 1 and 5 milliseconds in one clean run.
+These timings on a shared machine give no general complexity bound.
+
+Codex developed the Lean implementation and the exposition. Separate
+Codex reviewers examined the mathematics and the Lean implementation.
+The work has had no external peer review.
+
+\begingroup\small
+\setlength{\parskip}{0pt}
+\begin{thebibliography}{9}
+\setlength{\itemsep}{2.5pt}
+\bibitem{tlca} R. Hindley, submitter.
+\href{https://tlca.di.unito.it/opltlca/opltlcasu9.html}{Decidability of ticket entailment}.
+TLCA Open Problems, Problem 2.
+\bibitem{padovani} V. Padovani.
+\href{https://arxiv.org/abs/1106.1875v6}{Ticket entailment is decidable}.
+\emph{Mathematical Structures in Computer Science}, 2013. References use arXiv v6.
+\bibitem{bd} K. Bimb\'o and J. M. Dunn.
+\href{https://doi.org/10.2178/jsl.7801150}{On the decidability of implicational ticket entailment}.
+\emph{Journal of Symbolic Logic} 78 (2013), 214--236.
+\bibitem{dg} J. E. Dawson and R. Gor\'e.
+\href{https://doi.org/10.1007/978-3-319-66902-1_21}{Issues in machine-checking the decidability of implicational ticket entailment}.
+TABLEAUX, 2017.
+\bibitem{fitelson} B. Fitelson.
+\href{https://doi.org/10.5281/zenodo.25103088}{Repairing the Bimb\'o--Dunn decision procedure for implicational ticket entailment}.
+Episode 7 companion paper, Zenodo, version 3, 2026.
+\bibitem{extract} K. Bimb\'o and J. M. Dunn.
+\href{https://doi.org/10.1007/s11787-014-0099-z}{Extracting BB$'$IW inhabitants of simple types from proofs in the sequent calculus $\mathrm{LT}_{\to}^{t}$ for implicational ticket entailment}.
+\emph{Logica Universalis} 8 (2014), \S6.
+\bibitem{simon} L. Fleischer and M. Kufleitner.
+\href{https://doi.org/10.4230/LIPIcs.MFCS.2018.62}{Testing Simon's congruence}. MFCS, 2018.
+\bibitem{idempotent} O. Kl\'ima and L. Pol\'ak.
+\href{https://doi.org/10.1051/ita:2008020}{On varieties of literally idempotent languages}.
+\emph{RAIRO Theoretical Informatics and Applications} 42 (2008), 583--598.
+\bibitem{fcl} A. Dudenhefner, C. Stahl, C. Chaumet, F. Laarmann and J. Rehof.
+\href{https://doi.org/10.4230/LIPIcs.TYPES.2023.2}{Finite combinatory logic with predicates}.
+TYPES 2023, LIPIcs.
+\end{thebibliography}
+\endgroup
+\end{document}

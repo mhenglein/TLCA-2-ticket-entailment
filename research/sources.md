@@ -117,9 +117,10 @@ Z = K → (R → a) → ((K → a) → a) → a
 Each use of a certificate line is an independent type instance.
 `Examples.provZ` proves the formula by 12 applications of modus ponens
 in the shared derivation. `Examples.acceptZ` then proves the answer
-from completeness. This is a proof of the answer, with no claim of a
-fast evaluation on Z. The negative reconstruction result is outside
-the Lean formalization.
+from completeness. [Bench.lean](../Bench.lean) also evaluates the
+Boolean program on Z independently of this certificate. See the
+[measurements](../STATE.md). The negative reconstruction result is
+outside the Lean formalization.
 
 ### The selected route
 
@@ -144,6 +145,47 @@ required tree comparison by a minimum bad sequence argument. These are
 implementation and proof choices. The formal result covers the original
 domain. It does not assert decidability of a larger logic or verify every
 intermediate lemma in any of the papers.
+
+## Context for the extensions
+
+**Shortest proofs and extraction.** Padovani's [introduction and §§3–5](https://arxiv.org/abs/1106.1875v6)
+already use minimal normal inhabitants and prove that minimal inhabitants
+are compact. Bimbó and Dunn's [2014 paper on extracting BB′IW inhabitants](https://doi.org/10.1007/s11787-014-0099-z)
+gives an extraction algorithm starting from a sequent proof. Section 6,
+p. 161 of the [author copy](https://www.researchgate.net/publication/263162391_Extracting_BB%27IW_Inhabitants_of_Sinple_Types_from_Proofs_in_the_Sequent_Calculus_LT-t_of_Implicational_Ticket_Entailment)
+already discusses multiple inhabitants of `(A → A) → A → A`, including
+I and W(B′BI). The example type and the idea of extracting witnesses
+are established. Here the input is a formula, with an optional finite
+machine. The output minimizes a specified count of normal sequent rules,
+including mode changes. The Lean theorem for the example gives that
+minimum as a function of an application threshold.
+
+**Subsequences.** Lukas Fleischer and Manfred Kufleitner describe
+[Simon's congruence](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.MFCS.2018.62)
+using equality of all scattered subwords through a given length.
+Ondřej Klíma and Libor Polák study [literally idempotent languages](https://numdam.org/articles/10.1051/ita%3A2008020/),
+which are invariant under replacing two adjacent copies of a letter by
+one. These give useful comparisons. In the Lean proof `Tests` compares
+reduced subsequences in one direction. The transfer theorem characterizes
+it by flexible readings on subwords. Acceptance of an exact context is
+sensitive to multiplicity. Only the direction from longer runs to shorter
+ones is automatic. The binary lower bound even gives equality for
+Simon's full tests at the smaller cutoff.
+
+**Finite machines.** Andrej Dudenhefner, Christoph Stahl, Constantin
+Chaumet, Felix Laarmann and Jakob Rehof discuss regular tree languages
+and richer predicate constraints in [Finite Combinatory Logic with Predicates](https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.TYPES.2023.2).
+Their calculus has different typing rules. A finite product with a
+tree automaton is an established technique. The point requiring a proof
+here is that changing a ticket context during shortening still leaves
+the requested machine state available. The [proof](../EXTENSIONS.md)
+covers exactly the rule observations defined by `Monitor`.
+
+I searched for work on ticket and HRM inhabitation with automata,
+regular constraints, shortest proofs and bounded subsequences, and
+checked the sources above. This was a targeted search. The extensions
+are additional statements verified in this project. I have no basis
+for claiming first publication or a first formalization.
 
 ## Search record and limits
 

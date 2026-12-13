@@ -1,4 +1,7 @@
-# Independent Lean review
+# Independent Lean review of the baseline
+
+This review covers the [original decision checkpoint](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/04540ecee6c2f8ad5d10b192b757a22310ac6129).
+See the [follow-up review](extensions.md) for the revised algorithm.
 
 13 December 2026. A separate Codex reviewer rebuilt the proof modules
 in a private output directory, with warnings treated as errors. The

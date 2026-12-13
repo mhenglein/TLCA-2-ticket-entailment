@@ -47,6 +47,8 @@ Equal letters at different positions remain distinct. A cover of a word z
 by l and r assigns each position to the left, to the right, or to both.
 The two projections must read l and r in order. A right cover also assigns
 the first position to the right if z is nonempty. Empty words are allowed.
+In search we try giving each tail position to the argument first, then
+the function, then both. This only changes enumeration order.
 See [Core](Ticket/Core.lean) and [Merge](Ticket/Merge.lean).
 
 A neutral proof starts with a variable of type A and context `[A]`.
@@ -153,41 +155,49 @@ restored letter finishes the proof. See `discharge` and `NF.witness` in
 
 ## 3. A finite test for spare branches
 
-Write `u ⊑ w` if u is a subsequence of w, with gaps allowed.
-Write `u ≤ₖ v` if every subsequence of u of length at most k occurs in v.
-This test records order as well as repetition.
+Write `u ⊑ w` if u is a subsequence of w, with gaps allowed. A word
+is **reduced** if consecutive letters differ. Write `Tests k w v` if
+every reduced subsequence of w of length at most k occurs in v. Apply
+the condition to the selected subsequence itself. In `aba` the test
+`aba` counts, but the subsequence `aa` is excluded.
 
 **Short-subsequence lemma.** Let the application labels of a forest
-belong to a list with m entries. If it reads w plainly and `w ≤ₘ₊₁ v`,
-then it has a flexible reading on some subsequence of v. Leaf labels
-need no restriction for this lemma. The number m is an upper bound.
-When we apply the lemma, we use the full subformula alphabet S and
-set m to the length of that list, even if some labels never occur.
+belong to a list with m entries. If it reads w plainly and
+`Tests (m+1) w v`, it has a flexible reading on some subsequence of v.
+Leaf labels need no restriction here. The number m is an upper bound.
+In the termination proof we use the full subformula alphabet S,
+even if some labels never occur.
 
-Call this conclusion weak fitting. Its head-preserving version starts
-with a plain reading `a :: w` and `w ≤ₖ v`, and returns a flexible reading
-`a :: u` with `u ⊑ v`. At any fixed bound k, weak fitting for every forest
-over the labels implies head-preserving fitting by structural induction.
-In a parallel pair select a side using the head, and in an application
-select the right side. Fit that side preserving the head and the other
-side weakly into `a :: v`. Take the union of the selected positions.
-The distinguished side provides the first letter. This works even when
-both children use the same first position.
+Call this conclusion weak fitting. Its head-preserving form starts with
+a plain reading `a :: w` and `Tests k (a :: w) (a :: v)`. It returns a
+flexible reading `a :: u` with `u ⊑ v`. The tests include the shared head.
+At any fixed k, weak fitting for every forest over the labels implies
+head-preserving fitting by structural induction. In a parallel pair
+select a side using the head, and in an application select the right
+side. Fit that side preserving the head and the other side weakly into
+`a :: v`. Take the union of the selected positions. The distinguished
+side provides the first letter. Both children can use that position.
 
 Now induct on m, and within that induction on the forest. The empty
-forest is immediate and a leaf needs just one letter. For a parallel pair
-fit both children and take the union. For an application labelled D,
-choose a deepest occurrence of D. Its plain reading t is a subsequence of
-w. Neither child has label D anywhere among its applications. For empty t
-use the empty reading there. Otherwise let t be `a :: t'`. Choose the
-first occurrence of a in v. Its suffix v' satisfies `t' ≤ₘ v'`, since
-prefixing a to any tested subsequence gives a test of length at most m+1.
-Fit the chosen right child preserving the head and the left one weakly,
-now with one application label removed. The union gives a right cover
-inside v. Jump from the original root to this occurrence of D.
-This proves [weak](Ticket/Fit.lean).
+forest is immediate and a leaf needs just one letter. For a parallel
+pair fit both children and take the union. For an application labelled D,
+choose a deepest occurrence of D. Its plain reading t is a subsequence
+of w. Neither child has label D anywhere among its applications. For
+empty t use the empty reading there. Otherwise write `t = a :: t'`.
 
-For words over S the **profile** of w is the set of its subsequences
+Choose the first occurrence of a in v and write v' for the suffix after
+it. Then `Tests m t (a :: v')` holds. A reduced test starting with a
+already fits there, since no earlier position could supply its first
+letter. A test starting with another letter, or the empty test, fits
+inside t'. Prefixing it with a gives a reduced test of length at most
+m+1, so it fits after the chosen a. This is the key to dropping tests
+with adjacent repeats. Fit the chosen right child preserving the head
+and the left one weakly, now with one application label removed. Take
+their union and jump to the chosen occurrence of D. See `Tests.first`
+and [reducedWeak](Ticket/Fit.lean). The [converse and sharp lower
+bound](EXTENSIONS.md) explain exactly what this test captures.
+
+For words over S the **profile** of w records its reduced subsequences
 through length `|S| + 1`. There are only finitely many profiles and only
 finitely many sets of them. Record, for a forest, the profiles of its
 plain readings. If every profile of F is also recorded for G, each plain
@@ -263,6 +273,17 @@ list H. Allow the goal only when the result type belongs to S and some
 forest over S reads w plainly and none of H flexibly. This test does not
 assume access to an inhabitant.
 
+First reject a word using a letter outside S. Next reject if any word
+in H can be obtained from w by shortening runs of equal letters, leaving
+at least one letter of every run. For example, `aabba` can become `aba`.
+If these checks pass and w has at most `|S| + 1` letters, accept. Here
+we count distinct labels in S. One chain with fresh labels at each gap
+certifies this shortcut. See the [proof and its limit](EXTENSIONS.md).
+
+For longer words, try the parallel forest of leaves spelling w. It
+always reads w plainly. If it reads no forbidden word flexibly, accept.
+Otherwise use the general finite table procedure.
+
 Take all subsequences of w and of each word in H. On this finite domain
 store the answers for plain and flexible reading, and for every D in S
 whether an application labelled D anywhere below or at the root can
@@ -276,9 +297,7 @@ binary constructor to known representatives. Return success if any
 candidate separates the words. Otherwise add a representative for one
 unseen table. Each addition strictly decreases the number of missing
 Boolean tables. If none can be added, induction on forests shows every
-table is represented, so failure is conclusive. The program first rejects
-an identical forbidden word and tries a parallel forest of the requested
-leaves. These shortcuts have proofs. See [Read](Ticket/Read.lean) and
+table is represented, so failure is conclusive. See [Read](Ticket/Read.lean) and
 [DecideForest](Ticket/DecideForest.lean).
 
 ## 6. Termination and correctness
