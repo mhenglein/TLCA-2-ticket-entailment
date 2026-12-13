@@ -88,7 +88,7 @@ for p in SOURCES:
 
 actual = run([*flags, "Audit.lean"], log="axioms.txt")
 compare("axioms", actual)
-require(actual.count("'Ticket.") == 97, "Incomplete axiom inventory")
+require(actual.count("'Ticket.") == 102, "Incomplete axiom inventory")
 for line in actual.splitlines():
     if "[" in line:
         require(set(line.split("[")[1].rstrip("]").split(", ")) <=

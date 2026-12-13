@@ -6373,7 +6373,6 @@ theorem min_labels {f : F} {w v ts : Ctx} {m : Nat} (d : Plain f w)
   obtain ⟨u,r,j⟩ := weak ts f tg d (fun _ l s => e (Nat.le_trans l i) s)
   exact h u r j
 
-
 def Separates (m : Nat) (w v : Ctx) (c : Ty) : Prop :=
   Ext m w v ∧ Ext m v w ∧ Prov (close w c) ∧
   (∀ ts : Ctx, ts.length < m → Transfers ts w v) ∧
@@ -6526,6 +6525,38 @@ theorem least_order {u z : Ctx} {x : Ty} {m : Nat} (hm : 1 ≤ m)
     intro _ _ _ i
     rcases small with rfl | ⟨_,rfl⟩ <;> cases i
   exact Nat.not_le_of_lt hm (lower [] tg)
+
+/-- The palette is exact. Any listed but unused label could be deleted. -/
+theorem exact_labels {ts : Ctx} {f : F} {m : Nat} (len : ts.length = m)
+    (h : Tags ts f) (minimum : ∀ us, Tags us f → m ≤ us.length) (b : Ty) :
+    b ∈ ts ↔ ∃ l r, Under b l r f := by
+  constructor
+  · intro i
+    apply Classical.byContradiction
+    intro missing
+    have g : Tags (ts.erase b) f := by
+      intro x l r j
+      have ne : x ≠ b := by
+        rintro rfl
+        exact missing ⟨_,_,j⟩
+      exact (List.mem_erase_of_ne ne).mpr (h j)
+    have k := minimum _ g
+    rw [List.length_erase_of_mem i] at k
+    have := List.length_pos_of_mem i
+    omega
+  · rintro ⟨_,_,j⟩
+    exact h j
+
+theorem exact_two {m : Nat} (hm : 1 ≤ m) :
+    ∃ (u z : Ctx) (x : Ty) (f : F) (n : Nat) (ts : Ctx),
+      (close u x).order = 2 ∧ Prov (close u x) ∧ Ext m u z ∧ Ext m z u ∧
+      Generated false u x n f ∧ Witness NF (close u x).subs false u x n f ∧
+      ts.Nodup ∧ ts.length = m ∧ (∀ b, b ∈ ts ↔ ∃ l r, Under b l r f) ∧
+      (∀ v, Run f v → ¬ v.Sublist z) ∧ (∀ us : Ctx, us.length < m → Transfers us u z) := by
+  obtain ⟨u,z,x,le,s⟩ := all_sizes m
+  have eq := Nat.le_antisymm le (least_order hm s)
+  obtain ⟨i,j,p,t,ts,f,n,nd,len,h,d,w,no,g⟩ := s
+  exact ⟨u,z,x,f,n,ts,eq,p,i,j,d,w,nd,len,exact_labels len h g,no,t⟩
 
 end Ticket.TypedSharp
 
@@ -6938,6 +6969,50 @@ theorem Has.binderFree (p : Has d t k z a) (h : ∀ i ∈ z, i.2.order ≤ 1)
     rw [emp] at mem
     exact List.not_mem_nil mem
 
+theorem Split.sublists (e : Split l r u) : l.Sublist u ∧ r.Sublist u := by
+  induction e with
+  | nil => exact ⟨.slnil,.slnil⟩
+  | left _ ih => exact ⟨ih.1.cons_cons _,ih.2.cons _⟩
+  | right _ ih => exact ⟨ih.1.cons _,ih.2.cons_cons _⟩
+  | both _ ih => exact ⟨ih.1.cons_cons _,ih.2.cons_cons _⟩
+
+theorem Ordered.sublists (e : Ordered l r u) : l.Sublist u ∧ r.Sublist u := by
+  cases e with
+  | nil => exact ⟨.slnil,.slnil⟩
+  | right h => exact (Split.right h).sublists
+  | both h => exact (Split.both h).sublists
+
+/-- Starting at a closed goal, follow any sequence of premises. -/
+inductive Reach : Nat → Scope → Prop where
+  | root : Reach 0 []
+  | lam {d : Nat} {u : Scope} {a : Ty} : Reach d u → Reach (d+1) ((d,a)::u)
+  | left {d : Nat} {u l r : Scope} : Reach d u → Ordered l r u → Reach d l
+  | right {d : Nat} {u l r : Scope} : Reach d u → Ordered l r u → Reach d r
+
+theorem Reach.valid (h : Reach d z) : Descending z ∧ ∀ p ∈ z, p.1 < d := by
+  induction h with
+  | root => simp [Descending]
+  | lam _ ih =>
+    refine ⟨List.pairwise_cons.mpr ⟨ih.2,ih.1⟩,?_⟩
+    intro p i
+    rcases List.mem_cons.mp i with rfl | i
+    · exact Nat.lt_succ_self _
+    · exact Nat.lt_succ_of_lt (ih.2 p i)
+  | left _ e ih =>
+    exact ⟨List.Pairwise.sublist e.sublists.1 ih.1,fun p i => ih.2 p (e.subsets.1 i)⟩
+  | right _ e ih =>
+    exact ⟨List.Pairwise.sublist e.sublists.2 ih.1,fun p i => ih.2 p (e.subsets.2 i)⟩
+
+/-- Combine any two witnesses from the same outer scope. All of their
+positions survive and the newest one is determined by the right child. -/
+theorem plug {v : Term} (dec : Descending z)
+    (i : (x::l).Sublist z) (j : (y::r).Sublist z) (le : x.1 ≤ y.1)
+    (f : Has d t true (x::l) (a ⟶ b)) (g : Has d v false (y::r) a) :
+    ∃ u, u.Sublist z ∧ u.head? = some y ∧ Has d (.app t v) true u b ∧
+      ∀ p, p ∈ u ↔ p ∈ x::l ∨ p ∈ y::r := by
+  obtain ⟨u,h,e⟩ := (newest_iff dec i j).mp le
+  exact ⟨u,h,e.newest,.app f g e,e.members⟩
+
 end Ticket.Boundary
 
 /- Ticket.lean -/
@@ -7135,3 +7210,17 @@ example {x y : Nat × Ty} {l r z : Scope} (dz : Descending z)
 #print axioms Ticket.Boundary.Ordered.newest
 #print axioms Ticket.Boundary.newest_iff
 #print axioms Ticket.Boundary.Has.binderFree
+
+example {m : Nat} (h : 1 ≤ m) :
+    ∃ (u z : Ctx) (x : Ty) (f : F) (n : Nat) (ts : Ctx),
+      (close u x).order = 2 ∧ Prov (close u x) ∧ Ext m u z ∧ Ext m z u ∧
+      Generated false u x n f ∧ Witness NF (close u x).subs false u x n f ∧
+      ts.Nodup ∧ ts.length = m ∧ (∀ b, b ∈ ts ↔ ∃ l r, Under b l r f) ∧
+      (∀ v, Run f v → ¬ v.Sublist z) ∧ (∀ us : Ctx, us.length < m → Transfers us u z) :=
+  TypedSharp.exact_two h
+
+#print axioms Ticket.TypedSharp.exact_labels
+#print axioms Ticket.TypedSharp.exact_two
+#print axioms Ticket.Boundary.Ordered.sublists
+#print axioms Ticket.Boundary.Reach.valid
+#print axioms Ticket.Boundary.plug

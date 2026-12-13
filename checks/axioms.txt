@@ -95,3 +95,8 @@
 'Ticket.Boundary.Ordered.newest' does not depend on any axioms
 'Ticket.Boundary.newest_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Ticket.Boundary.Has.binderFree' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.TypedSharp.exact_labels' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.TypedSharp.exact_two' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.Boundary.Ordered.sublists' does not depend on any axioms
+'Ticket.Boundary.Reach.valid' depends on axioms: [propext, Quot.sound]
+'Ticket.Boundary.plug' depends on axioms: [propext, Classical.choice, Quot.sound]

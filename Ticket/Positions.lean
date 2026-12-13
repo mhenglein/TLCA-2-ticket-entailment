@@ -95,4 +95,48 @@ theorem Has.binderFree (p : Has d t k z a) (h : ∀ i ∈ z, i.2.order ≤ 1)
     rw [emp] at mem
     exact List.not_mem_nil mem
 
+theorem Split.sublists (e : Split l r u) : l.Sublist u ∧ r.Sublist u := by
+  induction e with
+  | nil => exact ⟨.slnil,.slnil⟩
+  | left _ ih => exact ⟨ih.1.cons_cons _,ih.2.cons _⟩
+  | right _ ih => exact ⟨ih.1.cons _,ih.2.cons_cons _⟩
+  | both _ ih => exact ⟨ih.1.cons_cons _,ih.2.cons_cons _⟩
+
+theorem Ordered.sublists (e : Ordered l r u) : l.Sublist u ∧ r.Sublist u := by
+  cases e with
+  | nil => exact ⟨.slnil,.slnil⟩
+  | right h => exact (Split.right h).sublists
+  | both h => exact (Split.both h).sublists
+
+/-- Starting at a closed goal, follow any sequence of premises. -/
+inductive Reach : Nat → Scope → Prop where
+  | root : Reach 0 []
+  | lam {d : Nat} {u : Scope} {a : Ty} : Reach d u → Reach (d+1) ((d,a)::u)
+  | left {d : Nat} {u l r : Scope} : Reach d u → Ordered l r u → Reach d l
+  | right {d : Nat} {u l r : Scope} : Reach d u → Ordered l r u → Reach d r
+
+theorem Reach.valid (h : Reach d z) : Descending z ∧ ∀ p ∈ z, p.1 < d := by
+  induction h with
+  | root => simp [Descending]
+  | lam _ ih =>
+    refine ⟨List.pairwise_cons.mpr ⟨ih.2,ih.1⟩,?_⟩
+    intro p i
+    rcases List.mem_cons.mp i with rfl | i
+    · exact Nat.lt_succ_self _
+    · exact Nat.lt_succ_of_lt (ih.2 p i)
+  | left _ e ih =>
+    exact ⟨List.Pairwise.sublist e.sublists.1 ih.1,fun p i => ih.2 p (e.subsets.1 i)⟩
+  | right _ e ih =>
+    exact ⟨List.Pairwise.sublist e.sublists.2 ih.1,fun p i => ih.2 p (e.subsets.2 i)⟩
+
+/-- Combine any two witnesses from the same outer scope. All of their
+positions survive and the newest one is determined by the right child. -/
+theorem plug {v : Term} (dec : Descending z)
+    (i : (x::l).Sublist z) (j : (y::r).Sublist z) (le : x.1 ≤ y.1)
+    (f : Has d t true (x::l) (a ⟶ b)) (g : Has d v false (y::r) a) :
+    ∃ u, u.Sublist z ∧ u.head? = some y ∧ Has d (.app t v) true u b ∧
+      ∀ p, p ∈ u ↔ p ∈ x::l ∨ p ∈ y::r := by
+  obtain ⟨u,h,e⟩ := (newest_iff dec i j).mp le
+  exact ⟨u,h,e.newest,.app f g e,e.members⟩
+
 end Ticket.Boundary

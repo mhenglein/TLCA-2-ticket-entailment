@@ -192,3 +192,17 @@ example {x y : Nat × Ty} {l r z : Scope} (dz : Descending z)
 #print axioms Ticket.Boundary.Ordered.newest
 #print axioms Ticket.Boundary.newest_iff
 #print axioms Ticket.Boundary.Has.binderFree
+
+example {m : Nat} (h : 1 ≤ m) :
+    ∃ (u z : Ctx) (x : Ty) (f : F) (n : Nat) (ts : Ctx),
+      (close u x).order = 2 ∧ Prov (close u x) ∧ Ext m u z ∧ Ext m z u ∧
+      Generated false u x n f ∧ Witness NF (close u x).subs false u x n f ∧
+      ts.Nodup ∧ ts.length = m ∧ (∀ b, b ∈ ts ↔ ∃ l r, Under b l r f) ∧
+      (∀ v, Run f v → ¬ v.Sublist z) ∧ (∀ us : Ctx, us.length < m → Transfers us u z) :=
+  TypedSharp.exact_two h
+
+#print axioms Ticket.TypedSharp.exact_labels
+#print axioms Ticket.TypedSharp.exact_two
+#print axioms Ticket.Boundary.Ordered.sublists
+#print axioms Ticket.Boundary.Reach.valid
+#print axioms Ticket.Boundary.plug

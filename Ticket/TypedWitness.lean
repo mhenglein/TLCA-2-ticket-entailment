@@ -72,7 +72,6 @@ theorem min_labels {f : F} {w v ts : Ctx} {m : Nat} (d : Plain f w)
   obtain ⟨u,r,j⟩ := weak ts f tg d (fun _ l s => e (Nat.le_trans l i) s)
   exact h u r j
 
-
 def Separates (m : Nat) (w v : Ctx) (c : Ty) : Prop :=
   Ext m w v ∧ Ext m v w ∧ Prov (close w c) ∧
   (∀ ts : Ctx, ts.length < m → Transfers ts w v) ∧
@@ -225,5 +224,37 @@ theorem least_order {u z : Ctx} {x : Ty} {m : Nat} (hm : 1 ≤ m)
     intro _ _ _ i
     rcases small with rfl | ⟨_,rfl⟩ <;> cases i
   exact Nat.not_le_of_lt hm (lower [] tg)
+
+/-- The palette is exact. Any listed but unused label could be deleted. -/
+theorem exact_labels {ts : Ctx} {f : F} {m : Nat} (len : ts.length = m)
+    (h : Tags ts f) (minimum : ∀ us, Tags us f → m ≤ us.length) (b : Ty) :
+    b ∈ ts ↔ ∃ l r, Under b l r f := by
+  constructor
+  · intro i
+    apply Classical.byContradiction
+    intro missing
+    have g : Tags (ts.erase b) f := by
+      intro x l r j
+      have ne : x ≠ b := by
+        rintro rfl
+        exact missing ⟨_,_,j⟩
+      exact (List.mem_erase_of_ne ne).mpr (h j)
+    have k := minimum _ g
+    rw [List.length_erase_of_mem i] at k
+    have := List.length_pos_of_mem i
+    omega
+  · rintro ⟨_,_,j⟩
+    exact h j
+
+theorem exact_two {m : Nat} (hm : 1 ≤ m) :
+    ∃ (u z : Ctx) (x : Ty) (f : F) (n : Nat) (ts : Ctx),
+      (close u x).order = 2 ∧ Prov (close u x) ∧ Ext m u z ∧ Ext m z u ∧
+      Generated false u x n f ∧ Witness NF (close u x).subs false u x n f ∧
+      ts.Nodup ∧ ts.length = m ∧ (∀ b, b ∈ ts ↔ ∃ l r, Under b l r f) ∧
+      (∀ v, Run f v → ¬ v.Sublist z) ∧ (∀ us : Ctx, us.length < m → Transfers us u z) := by
+  obtain ⟨u,z,x,le,s⟩ := all_sizes m
+  have eq := Nat.le_antisymm le (least_order hm s)
+  obtain ⟨i,j,p,t,ts,f,n,nd,len,h,d,w,no,g⟩ := s
+  exact ⟨u,z,x,f,n,ts,eq,p,i,j,d,w,nd,len,exact_labels len h g,no,t⟩
 
 end Ticket.TypedSharp
