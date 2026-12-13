@@ -16,7 +16,13 @@ MODULES = ("Core Basic Merge Sound Normalize Forest Fit Parts AF Minimal Tree "
            "Steps Best Minimum Machine Transitions Constrained Constraints Family "
            "Shapes Small Regular Intersection Height Finiteness Window Table Cost "
            "Nonregular Boundary Generated Replay TypedSharp TypedWitness "
-           "Inhabitants Outer Positions").split()
+           "Inhabitants Outer Positions "
+           "Use UseBridge Claims Pack Compile Compress Slots Algebra Combinators "
+           "Weights Time Logic Clauses Circuit Satisfiability Names Verifier "
+           "SatDefs Sat Realize Assignment Interpret Incidence Generator Formula "
+           "Loop Membership Tableau Clocked Reductions Classification Blocks "
+           "Ascend BinderTest ChainBound Largest Slice SingleInner Alternating "
+           "Limit Beyond").split()
 SOURCES = [Path("Ticket", m + ".lean") for m in MODULES] + [Path("Ticket.lean")]
 PIN = "819816b2e0a3bf405af45ae5c7af2491d8f5bee6"
 VERSION = "4.33.1"
@@ -88,7 +94,7 @@ for p in SOURCES:
 
 actual = run([*flags, "Audit.lean"], log="axioms.txt")
 compare("axioms", actual)
-require(actual.count("'Ticket.") == 102, "Incomplete axiom inventory")
+require(actual.count("'Ticket.") == 153, "Incomplete axiom inventory")
 for line in actual.splitlines():
     if "[" in line:
         require(set(line.split("[")[1].rstrip("]").split(", ")) <=

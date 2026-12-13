@@ -206,3 +206,100 @@ example {m : Nat} (h : 1 ≤ m) :
 #print axioms Ticket.Boundary.Ordered.sublists
 #print axioms Ticket.Boundary.Reach.valid
 #print axioms Ticket.Boundary.plug
+
+/-! Polynomial certificates, clocked machines and both reductions. -/
+section
+open Ticket.Complexity
+
+example (a : Ty) (l : a.order ≤ 2) :
+    (Certificate.Certified a 0 ↔ Prov a) ∧
+    (Certificate.Certified a (heightLimit a) ↔ ¬ Listed (Inhabitant a)) :=
+  Certificate.certificates l
+
+example (a : Ty) : Prov a ↔ ¬ Listed (Inhabitant (loop a)) := loop_iff a
+
+example (s : CNF Nat) : Satisfies s ↔ Prov (target s) := target_iff s
+
+example : Complete NP (fun a => a.order ≤ 2 ∧ Prov a) ∧
+    Complete NP (fun a => a.order ≤ 2 ∧ ¬ Listed (Inhabitant a)) ∧
+    Complete coNP (fun a => a.order ≤ 2 ∧ Listed (Inhabitant a)) := classification
+
+example {L : TM.Word → Prop} (h : TM.MachineNP L) :
+    Reduces L LowProv ∧ Reduces L LowInfinite ∧ Reduces (fun w => ¬ L w) LowFinite :=
+  machine_hard h
+
+example : ShortVerifier LowProv ∧ ShortVerifier LowInfinite ∧
+    ShortVerifier (fun a => ¬ LowFinite a) := finite_verifiers
+
+end
+
+#print axioms Ticket.Certificate.check_sound
+#print axioms Ticket.Certificate.check_complete
+#print axioms Ticket.Certificate.keys_length
+#print axioms Ticket.Certificate.certificates
+#print axioms Ticket.Certificate.relational
+#print axioms Ticket.Body.covers_iff
+#print axioms Ticket.Boundary.loop_order
+#print axioms Ticket.Boundary.loop_iff
+#print axioms Ticket.Sat.construct
+#print axioms Ticket.Sat.Interpret.extract
+#print axioms Ticket.Complexity.Op.size
+#print axioms Ticket.Complexity.polynomial
+#print axioms Ticket.Complexity.P.bound
+#print axioms Ticket.Complexity.Reduces.resources
+#print axioms Ticket.Complexity.FO.compile
+#print axioms Ticket.Complexity.Circuit.correct
+#print axioms Ticket.Complexity.cnf_complete
+#print axioms Ticket.Complexity.NP.short
+#print axioms Ticket.Complexity.TM.table_iff
+#print axioms Ticket.Complexity.TM.machine_np
+#print axioms Ticket.Complexity.acceptsFO
+#print axioms Ticket.Complexity.targetP
+#print axioms Ticket.Complexity.target_low
+#print axioms Ticket.Complexity.target_body
+#print axioms Ticket.Complexity.target_iff
+#print axioms Ticket.Complexity.transfer
+#print axioms Ticket.Complexity.classification
+#print axioms Ticket.Complexity.finite_verifiers
+#print axioms Ticket.Complexity.machine_hard
+
+/-! Finiteness with a finite set of permitted binder stacks. -/
+example (a : Ty) (W : List Ctx) :
+    Blocks.finiteSlice W a = true ↔
+      Listed (fun t => Language id a t ∧ [] ∈ Blocks.stacks W t) :=
+  Blocks.finiteSlice_iff W a
+
+example {a : Ty} {W : List Ctx} (h : Blocks.included W a = true) :
+    Blocks.finiteSlice W a = true ↔ Listed (Inhabitant a) :=
+  Blocks.included_finite h
+
+example {a p : Ty} (h : ∀ x ∈ p::binders a, ∀ y ∈ binders x, ∀ r ∈ binders y, r = p) :
+    Blocks.single a p = true ↔ Listed (Inhabitant a) := Blocks.single_iff h
+
+example (W : List Ctx) :
+    Blocks.Alternating.A.order = 3 ∧ ¬ Listed (Inhabitant Blocks.Alternating.A) ∧
+    Blocks.finiteSlice W Blocks.Alternating.A = true ∧
+    Blocks.classify W Blocks.Alternating.A = none := Blocks.Alternating.obstruction W
+
+#print axioms Ticket.NF.squeeze
+#print axioms Ticket.Boundary.Builds.squeeze
+#print axioms Ticket.Blocks.fixed
+#print axioms Ticket.Blocks.pair
+#print axioms Ticket.Blocks.ends
+#print axioms Ticket.Blocks.cap_mono
+#print axioms Ticket.Blocks.exceeds_iff
+#print axioms Ticket.Blocks.included_iff
+#print axioms Ticket.Blocks.chain
+#print axioms Ticket.Blocks.max_bound
+#print axioms Ticket.Blocks.bounded_slice
+#print axioms Ticket.Blocks.finiteSlice_iff
+#print axioms Ticket.Blocks.restricted_infinite
+#print axioms Ticket.Blocks.included_finite
+#print axioms Ticket.Blocks.classify_spec
+#print axioms Ticket.Blocks.uniform_included
+#print axioms Ticket.Blocks.single_iff
+#print axioms Ticket.Blocks.nonregular_decided
+#print axioms Ticket.Blocks.Alternating.infinite
+#print axioms Ticket.Blocks.Alternating.height
+#print axioms Ticket.Blocks.Alternating.finite_each
+#print axioms Ticket.Blocks.Alternating.obstruction

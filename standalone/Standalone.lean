@@ -7015,6 +7015,4240 @@ theorem plug {v : Term} (dec : Descending z)
 
 end Ticket.Boundary
 
+/- Ticket/Use.lean -/
+
+/-! In a binder-free body every variable occurrence is a position in the
+outer list. Keep every occurrence, including repetitions. -/
+namespace Ticket.Body
+variable {ι : Type} [DecidableEq ι]
+
+def Fits (env l r : List ι) : Prop :=
+  ∀ x ∈ l, ∃ y ∈ r, env.idxOf y ≤ env.idxOf x
+
+inductive Use (env : List ι) (ty : ι → Ty) : Ty → List ι → Prop where
+  | var {x} : x ∈ env → Use env ty (ty x) [x]
+  | app {a b l r} : Use env ty (a ⟶ b) l → Use env ty a r → Fits env l r →
+      Use env ty b (l ++ r)
+
+def Covers (env : List ι) (ty : ι → Ty) (a : Ty) :=
+  ∃ w, Use env ty a w ∧ env ⊆ w
+
+end Ticket.Body
+
+/- Ticket/UseBridge.lean -/
+
+/-! Bridge the occurrence-sensitive atomic-body formulation to closed
+implicational provability.  The numbered scope remembers which occurrence of
+an equal-typed variable is being used. -/
+namespace Ticket.Body
+
+open Ticket.Boundary
+
+variable {ι : Type} [DecidableEq ι]
+
+def mark (env : List ι) (ty : ι → Ty) (x : ι) : Nat × Ty :=
+  (env.length - env.idxOf x, ty x)
+
+def full (env : List ι) (ty : ι → Ty) : Scope :=
+  env.map (mark env ty)
+
+def marks (env : List ι) (ty : ι → Ty) (w : List ι) : Scope :=
+  w.map (mark env ty)
+
+def support (env : List ι) (ty : ι → Ty) (w : List ι) : Scope :=
+  (full env ty).filter (fun q => decide (q ∈ marks env ty w))
+
+theorem beq_false_of_ne {x y : ι} (hxy : x ≠ y) : (x == y) = false := by
+  apply Bool.eq_false_iff.mpr
+  intro h
+  exact hxy (beq_iff_eq.mp h)
+
+theorem mark_mem_full {env : List ι} {ty : ι → Ty} {x : ι}
+    (hx : x ∈ env) : mark env ty x ∈ full env ty := by
+  exact List.mem_map.mpr ⟨x, hx, rfl⟩
+
+theorem mark_idx_le {env : List ι} {ty : ι → Ty} {x y : ι}
+    (_hx : x ∈ env) (_hy : y ∈ env)
+    (h : env.idxOf y ≤ env.idxOf x) :
+    (mark env ty x).1 ≤ (mark env ty y).1 := by
+  exact Nat.sub_le_sub_left h _
+
+theorem mark_idx_of_level {env : List ι} {ty : ι → Ty} {x y : ι}
+    (hx : x ∈ env) (hy : y ∈ env)
+    (h : (mark env ty x).1 ≤ (mark env ty y).1) :
+    env.idxOf y ≤ env.idxOf x := by
+  have hx' := List.idxOf_lt_length_of_mem hx
+  have hy' := List.idxOf_lt_length_of_mem hy
+  dsimp [mark] at h
+  omega
+
+theorem mark_cons_of_ne {env : List ι} {ty : ι → Ty} {x y : ι}
+    (hxy : x ≠ y) :
+    mark (x :: env) ty y = mark env ty y := by
+  simp [mark, List.idxOf_cons, beq_false_of_ne hxy]
+
+theorem map_mark_cons {env : List ι} {ty : ι → Ty} {x : ι}
+    (nd : (x :: env).Nodup) :
+    List.map (mark (x :: env) ty) env = List.map (mark env ty) env := by
+  apply List.map_congr_left
+  intro y hy
+  apply mark_cons_of_ne
+  intro e
+  subst y
+  exact (List.nodup_cons.mp nd).1 hy
+
+theorem full_desc {env : List ι} {ty : ι → Ty} (nd : env.Nodup) :
+    Descending (full env ty) := by
+  induction env with
+  | nil => simp [full, Descending]
+  | cons x env ih =>
+      have nd' : env.Nodup := nd.tail
+      rw [full, List.map]
+      apply List.pairwise_cons.mpr
+      constructor
+      · intro q hq
+        obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+        have hxy : x ≠ y := by
+          intro e
+          subst y
+          exact (List.nodup_cons.mp nd).1 hy
+        have hy' := List.idxOf_lt_length_of_mem hy
+        simp [mark, List.idxOf_cons, beq_false_of_ne hxy]
+        omega
+      · rw [map_mark_cons nd]
+        exact ih nd'
+
+theorem descending_nodup {z : Scope} (h : Descending z) : z.Nodup := by
+  induction z with
+  | nil => simp
+  | cons q z ih =>
+      apply List.nodup_cons.mpr
+      constructor
+      · intro hq
+        exact Nat.lt_irrefl _ ((List.pairwise_cons.mp h).1 _ hq)
+      · exact ih (List.pairwise_cons.mp h).2
+
+theorem full_nodup {env : List ι} {ty : ι → Ty} (nd : env.Nodup) :
+    (full env ty).Nodup := descending_nodup (full_desc nd)
+
+theorem filter_eq_nil_of_not_mem {α : Type} [DecidableEq α]
+    {xs : List α} {a : α} (h : a ∉ xs) :
+    xs.filter (fun q => decide (q = a)) = [] := by
+  induction xs with
+  | nil => rfl
+  | cons b xs ih =>
+      have hb : b ≠ a := by
+        intro e
+        exact h (by simp [e])
+      have htail : a ∉ xs := by
+        intro ha
+        exact h (by simp [ha])
+      rw [List.filter_cons_of_neg]
+      · exact ih htail
+      · simp only [decide_eq_true_eq]
+        exact hb
+
+theorem filter_eq_singleton_of_nodup {α : Type} [DecidableEq α]
+    {xs : List α} {a : α} (nd : xs.Nodup) (ha : a ∈ xs) :
+    xs.filter (fun q => decide (q = a)) = [a] := by
+  induction xs with
+  | nil => contradiction
+  | cons b xs ih =>
+      by_cases e : b = a
+      · subst b
+        rw [List.filter_cons_of_pos]
+        · simp only [List.cons.injEq, true_and]
+          exact filter_eq_nil_of_not_mem (List.nodup_cons.mp nd).1
+        · simp only [decide_eq_true_eq]
+      · have htail : a ∈ xs := by
+          rcases List.mem_cons.mp ha with rfl | h
+          · exact False.elim (e rfl)
+          · exact h
+        have ndtail := (List.nodup_cons.mp nd).2
+        rw [List.filter_cons_of_neg]
+        · exact ih ndtail htail
+        · simp only [decide_eq_true_eq]
+          exact e
+
+theorem support_mem {env : List ι} {ty : ι → Ty} {w : List ι} {q : Nat × Ty} :
+    q ∈ support env ty w ↔ q ∈ full env ty ∧ q ∈ marks env ty w := by
+  simp [support, decide_eq_true_eq]
+
+theorem support_sublist_full {env : List ι} {ty : ι → Ty} {w : List ι} :
+    (support env ty w).Sublist (full env ty) := by
+  exact List.filter_sublist
+
+theorem support_desc {env : List ι} {ty : ι → Ty} {w : List ι}
+    (nd : env.Nodup) : Descending (support env ty w) := by
+  exact List.Pairwise.filter _ (full_desc nd)
+
+theorem filter_mono_sublist {α : Type} {p q : α → Bool} {xs : List α}
+    (h : ∀ x, p x = true → q x = true) :
+    (xs.filter p).Sublist (xs.filter q) := by
+  induction xs with
+  | nil => exact .slnil
+  | cons x xs ih =>
+      by_cases hp : p x = true
+      · have hq : q x = true := h x hp
+        simpa [List.filter, hp, hq] using (List.Sublist.cons_cons x ih)
+      · by_cases hq : q x = true
+        · simpa [List.filter, hp, hq] using (List.Sublist.cons x ih)
+        · simpa [List.filter, hp, hq] using ih
+
+theorem support_sublist_of_subset {env : List ι} {ty : ι → Ty}
+    {w v : List ι} (h : w ⊆ v) :
+    (support env ty w).Sublist (support env ty v) := by
+  unfold support
+  apply filter_mono_sublist
+  intro q hq
+  simp only [decide_eq_true_eq] at hq ⊢
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hq
+  exact List.mem_map.mpr ⟨x, h hx, rfl⟩
+
+theorem support_eq_full_of_subset {env : List ι} {ty : ι → Ty}
+    {w : List ι} (h : env ⊆ w) : support env ty w = full env ty := by
+  apply List.filter_eq_self.mpr
+  intro q hq
+  simp only [decide_eq_true_eq]
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hq
+  exact List.mem_map.mpr ⟨x, h hx, rfl⟩
+
+theorem types_full {env : List ι} {ty : ι → Ty} :
+    types (full env ty) = env.map ty := by
+  simp [full, types, mark]
+
+theorem support_singleton {env : List ι} {ty : ι → Ty} {x : ι}
+    (nd : env.Nodup) (hx : x ∈ env) :
+    support env ty [x] = [mark env ty x] := by
+  unfold support marks
+  simp only [List.map, List.mem_singleton]
+  exact filter_eq_singleton_of_nodup (full_nodup nd) (mark_mem_full hx)
+
+theorem Use.nonempty {env : List ι} {ty : ι → Ty} {a : Ty} {w : List ι}
+    (h : Use env ty a w) : w ≠ [] := by
+  induction h with
+  | var => simp
+  | app _ _ _ ih jh => simp [ih, jh]
+
+theorem Use.env_mem {env : List ι} {ty : ι → Ty} {a : Ty} {w : List ι}
+    (h : Use env ty a w) : ∀ x ∈ w, x ∈ env := by
+  induction h with
+  | var hx =>
+      intro y hy
+      simp only [List.mem_singleton] at hy
+      subst y
+      exact hx
+  | app _ _ _ ih jh =>
+      intro x hx
+      simp only [List.mem_append] at hx
+      cases hx with
+      | inl hx => exact ih x hx
+      | inr hx => exact jh x hx
+
+theorem Use.support_nonempty {env : List ι} {ty : ι → Ty} {a : Ty} {w : List ι}
+    (h : Use env ty a w) : support env ty w ≠ [] := by
+  obtain ⟨x, hx, rfl⟩ := List.exists_cons_of_ne_nil h.nonempty
+  have hxenv : x ∈ env := h.env_mem x (by simp)
+  apply List.ne_nil_of_mem
+  apply support_mem.mpr
+  constructor
+  · exact mark_mem_full hxenv
+  · exact List.mem_map.mpr ⟨x, by simp, rfl⟩
+
+theorem descending_head_le {q : Nat × Ty} {z : Scope}
+    (h : Descending (q :: z)) {p : Nat × Ty} (hp : p ∈ q :: z) :
+    p.1 ≤ q.1 := by
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact Nat.le_refl _
+  · exact Nat.le_of_lt ((List.pairwise_cons.mp h).1 _ hp)
+
+theorem support_level_le_head_right {env : List ι} {ty : ι → Ty}
+    {l r : List ι} {q qr : Nat × Ty} {zr : Scope}
+    (fit : Fits env l r)
+    (nd : env.Nodup)
+    (hl : ∀ x ∈ l, x ∈ env) (hr : ∀ x ∈ r, x ∈ env)
+    (hqr : qr :: zr = support env ty r)
+    (hq : q ∈ support env ty l) : q.1 ≤ qr.1 := by
+  obtain ⟨x, hxl, hqx⟩ := List.mem_map.mp (support_mem.mp hq).2
+  obtain ⟨y, hyr, hxy⟩ := fit x hxl
+  have hxenv := hl x hxl
+  have hyenv := hr y hyr
+  have hqy : mark env ty y ∈ support env ty r := support_mem.mpr ⟨
+    mark_mem_full hyenv, List.mem_map.mpr ⟨y, hyr, rfl⟩⟩
+  have hqle : q.1 ≤ (mark env ty y).1 := by
+    rw [← hqx]
+    exact mark_idx_le hxenv hyenv hxy
+  have hdesc : Descending (qr :: zr) := by
+    rw [hqr]
+    exact support_desc nd
+  have hmem : mark env ty y ∈ qr :: zr := by
+    rw [hqr]
+    exact hqy
+  have hhead : (mark env ty y).1 ≤ qr.1 := descending_head_le hdesc hmem
+  exact Nat.le_trans hqle hhead
+
+theorem sublist_cons_of_mem {α : Type} [DecidableEq α]
+    {a : α} {z u : List α} (nd : (a :: z).Nodup)
+    (hsub : u.Sublist (a :: z)) (ha : a ∈ u) :
+    ∃ v, u = a :: v ∧ v.Sublist z := by
+  cases hsub with
+  | cons b h =>
+      have hnot : a ∉ z := (List.nodup_cons.mp nd).1
+      exact False.elim (hnot (h.subset ha))
+  | cons_cons b h => exact ⟨_, rfl, h⟩
+
+theorem sublist_eq_of_subset {α : Type} [DecidableEq α]
+    {z u : List α} (nd : z.Nodup) (hsub : u.Sublist z) (hmem : z ⊆ u) :
+    u = z := by
+  induction z generalizing u with
+  | nil =>
+      cases hsub
+      rfl
+  | cons a z ih =>
+      obtain ⟨v, rfl, hv⟩ := sublist_cons_of_mem nd hsub
+        (hmem List.mem_cons_self)
+      have hz : z.Nodup := (List.nodup_cons.mp nd).2
+      have hztail : z ⊆ v := by
+        intro x hx
+        have hxu := hmem (List.mem_cons_of_mem a hx)
+        rcases List.mem_cons.mp hxu with rfl | hxu
+        · exact False.elim ((List.nodup_cons.mp nd).1 hx)
+        · exact hxu
+      have heq := ih hz hv hztail
+      simp [heq]
+
+theorem support_union_mem {env : List ι} {ty : ι → Ty}
+    {l r : List ι} {q : Nat × Ty}
+    (hq : q ∈ support env ty (l ++ r)) :
+    q ∈ support env ty l ∨ q ∈ support env ty r := by
+  have hfull := (support_mem.mp hq).1
+  obtain ⟨x, hx, hqx⟩ := List.mem_map.mp (support_mem.mp hq).2
+  rcases List.mem_append.mp hx with hx | hx
+  · exact Or.inl (support_mem.mpr ⟨hfull, List.mem_map.mpr ⟨x, hx, hqx⟩⟩)
+  · exact Or.inr (support_mem.mpr ⟨hfull, List.mem_map.mpr ⟨x, hx, hqx⟩⟩)
+
+theorem use_has {env : List ι} {ty : ι → Ty} {a : Ty} {w : List ι}
+    (nd : env.Nodup) (h : Use env ty a w) :
+    ∃ t, Boundary.Has env.length t true (support env ty w) a := by
+  induction h with
+  | @var x hx =>
+      refine ⟨.var (mark env ty x).1, ?_⟩
+      rw [support_singleton nd hx]
+      exact .var
+  | @app a b l r f g fit ihf ihg =>
+      obtain ⟨tf, hf⟩ := ihf
+      obtain ⟨tg, hg⟩ := ihg
+      obtain ⟨xl, zl, hzl⟩ := List.exists_cons_of_ne_nil f.support_nonempty
+      obtain ⟨xr, zr, hzr⟩ := List.exists_cons_of_ne_nil g.support_nonempty
+      rw [hzl] at hf
+      rw [hzr] at hg
+      have il : (xl :: zl).Sublist (support env ty (l ++ r)) := by
+        rw [← hzl]
+        exact support_sublist_of_subset (by
+          intro x hx
+          exact List.mem_append.mpr (.inl hx))
+      have ir : (xr :: zr).Sublist (support env ty (l ++ r)) := by
+        rw [← hzr]
+        exact support_sublist_of_subset (by
+          intro x hx
+          exact List.mem_append.mpr (.inr hx))
+      have lev := support_level_le_head_right (env := env) (ty := ty)
+        (l := l) (r := r) (q := xl) (qr := xr) (zr := zr)
+        fit nd f.env_mem g.env_mem hzr.symm (by
+        rw [hzl]
+        simp)
+      obtain ⟨u, hu, e⟩ :=
+        (newest_iff (support_desc nd) il ir).mp lev
+      have parent_mem : support env ty (l ++ r) ⊆ u := by
+        intro q hq
+        rcases support_union_mem hq with hq | hq
+        · apply (e.members q).mpr
+          exact .inl (by rw [← hzl]; exact hq)
+        · apply (e.members q).mpr
+          exact .inr (by rw [← hzr]; exact hq)
+      have eu : u = support env ty (l ++ r) :=
+        sublist_eq_of_subset (descending_nodup (support_desc nd)) hu parent_mem
+      refine ⟨Boundary.Term.app tf tg, ?_⟩
+      rw [← eu]
+      exact .app hf (.neu hg) e
+
+theorem Use.toNF {env : List ι} {ty : ι → Ty} {a : Ty} {w : List ι}
+    (nd : env.Nodup) (h : Use env ty a w) :
+    ∃ t n, Boundary.Has env.length t true (support env ty w) a ∧
+      NF true (types (support env ty w)) a n ∧
+      t.size ≤ n ∧ n + 1 ≤ 2 * t.size := by
+  obtain ⟨t, ht⟩ := use_has nd h
+  obtain ⟨n, hn, hsize, hbound⟩ := ht.normal
+  exact ⟨t, n, ht, hn, hsize, by simpa using hbound⟩
+
+theorem covers_prov {env : List ι} {ty : ι → Ty} {p : Nat}
+    (nd : env.Nodup) (h : Covers env ty (.atom p)) :
+    Prov (close (env.map ty) (.atom p)) := by
+  obtain ⟨w, hw, hsub⟩ := h
+  obtain ⟨t, ht⟩ := use_has nd hw
+  obtain ⟨n, pn, _, _⟩ := (Boundary.Has.neu ht).normal
+  rw [support_eq_full_of_subset hsub, types_full] at pn
+  exact pn.sound
+
+omit [DecidableEq ι] in
+theorem binders_close {env : List ι} {ty : ι → Ty} {p : Nat} :
+    Boundary.binders (close (env.map ty) (.atom p)) = env.map ty := by
+  have aux : ∀ (xs : List ι) (a : Ty),
+      Boundary.binders (close (xs.map ty) a) =
+        Boundary.binders a ++ xs.map ty := by
+    intro xs
+    induction xs with
+    | nil => intro a; simp [close]
+    | cons x xs ih =>
+        intro a
+        simp only [List.map, close]
+        rw [ih]
+        simp [Boundary.binders, List.append_assoc]
+  simpa [Boundary.binders] using aux env (.atom p)
+
+omit [DecidableEq ι] in
+theorem result_close {env : List ι} {ty : ι → Ty} {p : Nat} :
+    Boundary.result (close (env.map ty) (.atom p)) = .atom p := by
+  have aux : ∀ (xs : List ι) (a : Ty),
+      Boundary.result (close (xs.map ty) a) = Boundary.result a := by
+    intro xs
+    induction xs with
+    | nil => intro a; rfl
+    | cons x xs ih =>
+        intro a
+        simp only [List.map, close]
+        exact ih (ty x ⟶ a)
+  simpa [Boundary.result] using aux env (.atom p)
+
+theorem full_low {env : List ι} {ty : ι → Ty}
+    (lo : ∀ x ∈ env, (ty x).order ≤ 1) :
+    ∀ q ∈ full env ty, q.2.order ≤ 1 := by
+  intro q hq
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hq
+  exact lo x hx
+
+theorem idxOf_inj_of_nodup {env : List ι} (nd : env.Nodup)
+    {x y : ι} (hx : x ∈ env) (hy : y ∈ env)
+    (h : env.idxOf x = env.idxOf y) : x = y := by
+  induction env generalizing x y with
+  | nil => contradiction
+  | cons z env ih =>
+      have nd' := (List.nodup_cons.mp nd).2
+      by_cases hzx : z = x
+      · by_cases hzy : z = y
+        · exact hzx.symm.trans hzy
+        · have hzero : (z :: env).idxOf x = 0 := by simp [hzx]
+          have hpos : (z :: env).idxOf y = env.idxOf y + 1 := by
+            simp [List.idxOf_cons, beq_false_of_ne hzy]
+          omega
+      · by_cases hzy : z = y
+        · have hzero : (z :: env).idxOf y = 0 := by simp [hzy]
+          have hpos : (z :: env).idxOf x = env.idxOf x + 1 := by
+            simp [List.idxOf_cons, beq_false_of_ne hzx]
+          omega
+        · apply ih nd'
+          · rcases List.mem_cons.mp hx with h | h
+            · exact False.elim (hzx h.symm)
+            · exact h
+          · rcases List.mem_cons.mp hy with h | h
+            · exact False.elim (hzy h.symm)
+            · exact h
+          · simpa [List.idxOf_cons, hzx, hzy,
+              beq_false_of_ne hzx, beq_false_of_ne hzy] using h
+
+theorem ordered_left_level {l r z : Scope} (e : Ordered l r z)
+    (dec : Descending z) {q : Nat × Ty} (hq : q ∈ l) :
+    ∃ p ∈ r, q.1 ≤ p.1 := by
+  cases e with
+  | nil => contradiction
+  | @right x l r z s =>
+      refine ⟨x, List.mem_cons_self, ?_⟩
+      have hq' := s.sublists.1.subset hq
+      exact Nat.le_of_lt ((List.pairwise_cons.mp dec).1 _ hq')
+  | @both x l r z s =>
+      refine ⟨x, List.mem_cons_self, ?_⟩
+      rcases List.mem_cons.mp hq with rfl | hq
+      · exact Nat.le_refl _
+      · have hq' := s.sublists.1.subset hq
+        exact Nat.le_of_lt ((List.pairwise_cons.mp dec).1 _ hq')
+
+theorem has_to_use {env : List ι} {ty : ι → Ty}
+    (nd : env.Nodup)
+    {d : Nat} {t : Boundary.Term} {k : Bool} {z : Scope} {a : Ty}
+    (h : Boundary.Has d t k z a) (free : Boundary.Term.binderFree t)
+    (zsub : z.Sublist (full env ty)) :
+    ∃ w, Use env ty a w ∧
+      (∀ q ∈ z, ∃ x ∈ w, mark env ty x = q) ∧
+      (∀ x ∈ w, mark env ty x ∈ z) := by
+  induction h with
+  | @var d i a =>
+      have hq : (i, a) ∈ full env ty := zsub.subset (by simp)
+      obtain ⟨x, hx, hmark⟩ := List.mem_map.mp hq
+      have hty : ty x = a := congrArg Prod.snd hmark
+      subst a
+      refine ⟨[x], .var hx, ?_, ?_⟩
+      · intro q hq
+        simp only [List.mem_singleton] at hq
+        subst q
+        exact ⟨x, by simp, hmark⟩
+      · intro y hy
+        simp only [List.mem_singleton] at hy
+        subst y
+        exact hmark ▸ List.mem_cons_self
+  | @app d t u l r z a b f g e ihf ihg =>
+      rcases free with ⟨fFree, gFree⟩
+      obtain ⟨wl, ul, hzl, hwl⟩ := ihf fFree (e.sublists.1.trans zsub)
+      obtain ⟨wr, ur, hzr, hwr⟩ := ihg gFree (e.sublists.2.trans zsub)
+      have dec : Descending z := List.Pairwise.sublist zsub (full_desc nd)
+      have fit : Fits env wl wr := by
+        intro x hx
+        have hmx := hwl x hx
+        obtain ⟨q, hq, hlev⟩ := ordered_left_level e dec hmx
+        obtain ⟨y, hy, hmy⟩ := hzr q hq
+        have hxenv := (ul.env_mem) x hx
+        have hyenv := (ur.env_mem) y hy
+        refine ⟨y, hy, ?_⟩
+        apply mark_idx_of_level hxenv hyenv
+        rw [hmy]
+        exact hlev
+      refine ⟨wl ++ wr, .app ul ur fit, ?_, ?_⟩
+      · intro q hq
+        rcases (e.members q).mp hq with hq | hq
+        · obtain ⟨x, hx, hqx⟩ := hzl q hq
+          exact ⟨x, List.mem_append.mpr (.inl hx), hqx⟩
+        · obtain ⟨x, hx, hqx⟩ := hzr q hq
+          exact ⟨x, List.mem_append.mpr (.inr hx), hqx⟩
+      · intro x hx
+        rcases List.mem_append.mp hx with hx | hx
+        · exact e.sublists.1.subset (hwl x hx)
+        · exact e.sublists.2.subset (hwr x hx)
+  | @neu d t z a h ih =>
+      exact ih free zsub
+  | @lam d t z a b h ih =>
+      simp [Boundary.Term.binderFree] at free
+
+theorem prov_covers {env : List ι} {ty : ι → Ty} {p : Nat}
+    (nd : env.Nodup) (lo : ∀ x ∈ env, (ty x).order ≤ 1)
+    (h : Prov (close (env.map ty) (.atom p))) :
+    Covers env ty (.atom p) := by
+  obtain ⟨n, nf⟩ := h.normal
+  obtain ⟨s, hs, _⟩ := Boundary.from_normal id nf
+  obtain ⟨u, hu, _, _⟩ := Boundary.open_outer hs
+  have nfu := Boundary.Builds.normal hu
+  rw [result_close, binders_close] at nfu
+  simp only [List.append_nil] at nfu
+  obtain ⟨term, ht, _⟩ := Boundary.assign nfu (z := full env ty) types_full env.length
+  have free := ht.binderFree (full_low lo) (.inr rfl)
+  obtain ⟨w, hw, hq, _⟩ := has_to_use nd ht free.1 (List.Sublist.refl _)
+  refine ⟨w, hw, ?_⟩
+  intro x hx
+  obtain ⟨y, hy, hmark⟩ := hq (mark env ty x) (mark_mem_full hx)
+  have hyenv := hw.env_mem y hy
+  have hxidx := List.idxOf_lt_length_of_mem hx
+  have hyidx := List.idxOf_lt_length_of_mem hyenv
+  have hlevel : (mark env ty x).1 = (mark env ty y).1 :=
+    congrArg Prod.fst hmark.symm
+  dsimp [mark] at hlevel
+  have hidx : env.idxOf x = env.idxOf y := by omega
+  have hxy : x = y := idxOf_inj_of_nodup nd hx hyenv hidx
+  exact hxy ▸ hy
+
+theorem covers_iff {env : List ι} {ty : ι → Ty} {p : Nat}
+    (nd : env.Nodup) (lo : ∀ x ∈ env, (ty x).order ≤ 1) :
+    Covers env ty (.atom p) ↔ Prov (close (env.map ty) (.atom p)) := by
+  constructor
+  · exact covers_prov nd
+  · exact prov_covers nd lo
+
+end Ticket.Body
+
+/- Ticket/Claims.lean -/
+
+/-! Height-indexed certificates for the atomic body of an order-two type.
+A claim gives a newest position and a list of positions that MUST occur.
+It need not list the other positions that occur. -/
+namespace Ticket.Certificate
+open Boundary
+
+abbrev Pos := Nat × Ty
+
+def number : Ctx → Scope
+  | [] => []
+  | x :: xs => (xs.length,x) :: number xs
+
+def outer (a : Ty) := number (binders a)
+
+theorem number_types (z : Ctx) : types (number z) = z := by
+  induction z with
+  | nil => rfl
+  | cons x z ih => exact congrArg (List.cons x) ih
+
+theorem number_reach (z : Ctx) : Reach z.length (number z) := by
+  induction z with
+  | nil => exact .root
+  | cons _ _ ih => exact .lam ih
+
+theorem number_length (z : Ctx) : (number z).length = z.length := by
+  rw [← List.length_map (f := Prod.snd),show (number z).map Prod.snd = z from number_types z]
+
+theorem descending (a : Ty) : Descending (outer a) := (number_reach _).valid.1
+
+theorem desc_nodup {z : Scope} (h : Descending z) : z.Nodup := by
+  apply List.Pairwise.imp _ h
+  intro x y i e
+  subst y
+  exact Nat.lt_irrefl _ i
+
+def limit (a : Ty) := 2 * heightLimit a + 3 * (binders a).length
+
+structure Claim where
+  k : Bool
+  ty : Ty
+  top : Pos
+  ht : Nat
+  need : Scope
+  deriving DecidableEq, Repr
+
+abbrev Book := List Claim
+
+def Base (e : Scope) (q : Claim) : Prop :=
+  q.k = true ∧ q.ty = q.top.2 ∧ q.ht = 1 ∧ q.top ∈ e ∧ q.need ⊆ [q.top]
+
+def Up (q l : Claim) : Prop :=
+  q.k = false ∧ l.k = true ∧ q.ty = l.ty ∧ q.top = l.top ∧
+  q.ht = l.ht + 1 ∧ q.need ⊆ l.need
+
+def Join (q l r : Claim) : Prop :=
+  q.k = true ∧ l.k = true ∧ r.k = false ∧ l.ty = (r.ty ⟶ q.ty) ∧
+  l.top.1 ≤ r.top.1 ∧ q.top = r.top ∧ q.ht = max l.ht r.ht + 1 ∧
+  q.need ⊆ l.need ++ r.need
+
+def Step (e : Scope) (db : Book) (q : Claim) : Prop :=
+  Base e q ∨ (∃ l ∈ db, Up q l) ∨ ∃ l ∈ db, ∃ r ∈ db, Join q l r
+
+def GoalRow (a : Ty) (lo : Nat) (q : Claim) : Prop :=
+  q.k = false ∧ q.ty = result a ∧ outer a ⊆ q.need ∧
+  lo < q.ht + (binders a).length ∧ q.ht + (binders a).length ≤ limit a
+
+def Accepts (a : Ty) (lo : Nat) (db : Book) : Prop :=
+  (∀ q ∈ db, Step (outer a) db q) ∧ ∃ q ∈ db, GoalRow a lo q
+
+instance (e : Scope) (q : Claim) : Decidable (Base e q) := by unfold Base; infer_instance
+instance (q l : Claim) : Decidable (Up q l) := by unfold Up; infer_instance
+instance (q l r : Claim) : Decidable (Join q l r) := by unfold Join; infer_instance
+instance (e : Scope) (db : Book) (q : Claim) : Decidable (Step e db q) := by
+  unfold Step; infer_instance
+instance (a : Ty) (lo : Nat) (q : Claim) : Decidable (GoalRow a lo q) := by
+  unfold GoalRow; infer_instance
+instance (a : Ty) (lo : Nat) (db : Book) : Decidable (Accepts a lo db) := by
+  unfold Accepts; infer_instance
+
+/-- Local verification, without any recursive search. -/
+def check (a : Ty) (lo : Nat) (db : Book) := decide (Accepts a lo db)
+
+variable {e : Scope} {db db' : Book} {q : Claim} {a : Ty} {lo : Nat}
+
+theorem Step.grow (h : Step e db q) (i : db ⊆ db') : Step e db' q := by
+  rcases h with h|⟨l,j,t⟩|⟨l,j,r,k,t⟩
+  · exact .inl h
+  · exact .inr (.inl ⟨l,i j,t⟩)
+  · exact .inr (.inr ⟨l,i j,r,i k,t⟩)
+
+def Real (e : Scope) (q : Claim) : Prop :=
+  ∃ (s : Scope) (t : Shape Ty), (q.top :: s).Sublist e ∧ q.need ⊆ q.top :: s ∧
+    Builds id t q.k (types (q.top::s)) q.ty ∧ t.height = q.ht
+
+theorem step_real (d : Descending e) (h : Step e db q)
+    (ih : ∀ l ∈ db, l.ht < q.ht → Real e l) : Real e q := by
+  rcases h with ⟨k,y,j,i,g⟩|⟨l,a,k,v,y,x,j,g⟩|⟨l,a,r,b,k,v,w,y,z,x,j,g⟩
+  · unfold Real
+    rw [k,y,j]
+    exact ⟨[],_,List.singleton_sublist.mpr i,g,.var,rfl⟩
+  · obtain ⟨s,t,i,m,p,h⟩ := ih l a (by omega)
+    rw [v] at p
+    unfold Real
+    rw [k,x,y,j,← h]
+    exact ⟨s,_,i,List.Subset.trans g m,.neu p,rfl⟩
+  · obtain ⟨s,t,i,m,p,h⟩ := ih l a (by omega)
+    obtain ⟨u,f,o,n,b',h'⟩ := ih r b (by omega)
+    rw [v,y] at p
+    rw [w] at b'
+    obtain ⟨_,sub,joint⟩ := (newest_iff d i o).mp z
+    obtain ⟨u',eq⟩ := List.head?_eq_some_iff.mp joint.newest
+    subst_vars
+    unfold Real
+    rw [k,x,j,← h,← h']
+    refine ⟨u',_,sub,?_,.app p b' joint.project,rfl⟩
+    intro u i
+    apply (joint.members u).mpr
+    exact (List.mem_append.mp (g i)).imp (fun h => m h) (fun h => n h)
+
+theorem real (d : Descending e) (h : ∀ r ∈ db, Step e db r) (i : q ∈ db) :
+    Real e q := by
+  induction q using (measure Claim.ht).wf.induction with
+  | h q ih => exact step_real d (h _ i) (fun _ j lt => ih _ lt j)
+
+theorem check_sound (h : check a lo db = true) : Boundary.Body id a lo := by
+  obtain ⟨c,q,j,k,b,g,s,l⟩ := of_decide_eq_true h
+  obtain ⟨z,t,sub,u,p,ht⟩ := real (descending a) c j
+  have i := (desc_nodup (descending a)).length_le_of_subset (List.Subset.trans g u)
+  have eq := sub.eq_of_length (Nat.le_antisymm sub.length_le i)
+  rw [eq,outer,number_types,k,b] at p
+  exact ⟨t,p,ht.symm ▸ s,ht.symm ▸ l⟩
+
+end Ticket.Certificate
+
+/- Ticket/Pack.lean -/
+
+/-! A marked occurrence is charged at most once at each depth.
+Unmarked rows will be shared, including repetitions at different branches. -/
+namespace Ticket.Certificate
+open Boundary
+
+variable {a b : Ty} {q l r : Claim} {db es : Book} {s z : Scope} {x : Pos}
+
+def BoundedRow (a : Ty) (q : Claim) : Prop :=
+  q.ty ∈ a.subs ∧ q.top ∈ outer a ∧ q.ht ≤ limit a ∧ q.need.Sublist (outer a)
+
+def Supported (a : Ty) (db es : Book) : Prop :=
+  ∀ q ∈ db, BoundedRow a q ∧ Step (outer a) db q ∧ (q.need = [] ∨ q ∈ es)
+
+def Packed (a : Ty) (q : Claim) : Prop :=
+  ∃ db es, q ∈ db ∧ Supported a db es ∧ es.length ≤ q.ht * q.need.length
+
+theorem Supported.append {db' es' : Book} (p : Supported a db es)
+    (t : Supported a db' es') : Supported a (db ++ db') (es ++ es') := by
+  intro q i
+  rcases List.mem_append.mp i with i|i
+  · obtain ⟨u,v,g⟩ := p q i
+    exact ⟨u,v.grow (List.subset_append_left _ _),
+      g.imp_right (fun j => List.mem_append.mpr (.inl j))⟩
+  · obtain ⟨u,v,g⟩ := t q i
+    exact ⟨u,v.grow (List.subset_append_right _ _),
+      g.imp_right (fun j => List.mem_append.mpr (.inr j))⟩
+
+theorem insert (p : Supported a db es) (u : BoundedRow a q) (v : Step (outer a) db q)
+    (lim : es.length + q.need.length ≤ q.ht * q.need.length) : Packed a q := by
+  let ys := if q.need = [] then es else q::es
+  have sub : es ⊆ ys := by unfold ys; split <;> simp
+  have size : ys.length ≤ q.ht * q.need.length := by
+    unfold ys
+    split
+    · omega
+    · have pos : 0 < q.need.length := Nat.pos_of_ne_zero (fun eq => (show q.need ≠ [] by assumption) (List.eq_nil_of_length_eq_zero eq))
+      rw [List.length_cons]
+      omega
+  refine ⟨q::db,ys,List.mem_cons_self,?_,size⟩
+  intro r i
+  rcases List.mem_cons.mp i with rfl|i
+  · refine ⟨u,v.grow (List.subset_cons_of_subset _ (List.Subset.refl _)),?_⟩
+    unfold ys
+    split <;> simp_all
+  · obtain ⟨w,f,g⟩ := p _ i
+    exact ⟨w,f.grow (List.subset_cons_of_subset _ (List.Subset.refl _)),
+      g.imp_right (fun i => sub i)⟩
+
+theorem pack_base (u : BoundedRow a q) (v : Base (outer a) q) : Packed a q := by
+  apply insert (db := []) (es := []) (by simp [Supported]) u (.inl v)
+  simp [v.2.2.1]
+
+theorem pack_up (u : BoundedRow a q) (v : Up q l) (h : l.need = q.need)
+    (p : Packed a l) : Packed a q := by
+  obtain ⟨db,es,i,c,k⟩ := p
+  apply insert c u (.inr (.inl ⟨l,i,v⟩))
+  rw [h] at k
+  rw [v.2.2.2.2.1,Nat.succ_mul]
+  omega
+
+theorem pack_join (u : BoundedRow a q) (v : Join q l r)
+    (len : l.need.length + r.need.length = q.need.length)
+    (p : Packed a l) (t : Packed a r) : Packed a q := by
+  obtain ⟨d,e,i,c,k⟩ := p
+  obtain ⟨d',e',j,c',k'⟩ := t
+  apply insert (c.append c') u (.inr (.inr ⟨l,List.mem_append.mpr (.inl i),
+    r,List.mem_append.mpr (.inr j),v⟩))
+  rw [List.length_append,v.2.2.2.2.2.2.1,Nat.succ_mul,← len,Nat.mul_add]
+  exact Nat.add_le_add (Nat.add_le_add
+    (Nat.le_trans k (Nat.mul_le_mul_right _ (Nat.le_max_left _ _)))
+    (Nat.le_trans k' (Nat.mul_le_mul_right _ (Nat.le_max_right _ _)))) (Nat.le_refl _)
+
+theorem distribute {u l r : Scope} (m : s.Sublist u) (e : Ordered l r u) :
+    ∃ l' r' : Scope, l'.Sublist l ∧ r'.Sublist r ∧ s ⊆ l' ++ r' ∧
+      l'.length + r'.length = s.length := by
+  have aux : ∀ {u l r s : Scope}, Split l r u → s.Sublist u →
+      ∃ l' r' : Scope, l'.Sublist l ∧ r'.Sublist r ∧ s ⊆ l' ++ r' ∧
+        l'.length + r'.length = s.length := by
+    intro u l r s t
+    induction t generalizing s with
+    | nil => intro i; cases i; exact ⟨[],[],.slnil,.slnil,List.Subset.refl _,rfl⟩
+    | @left p _ _ _ f ih | @both p _ _ _ f ih | @right p _ _ _ f ih =>
+      intro i
+      cases i with
+      | cons _ h =>
+        obtain ⟨a,b,ha,hb,c,d⟩ := ih h
+        refine ⟨a,b,?_,?_,c,d⟩ <;> first | assumption | exact .cons _ ha | exact .cons _ hb
+      | cons_cons _ h =>
+        obtain ⟨a,b,ha,hb,c,d⟩ := ih h
+        first
+        | exact ⟨p::a,b,ha.cons_cons _,hb,List.cons_subset_cons _ c,by simp only [List.length_cons]; omega⟩
+        | exact ⟨p::a,b,ha.cons_cons _,hb.cons _,List.cons_subset_cons _ c,
+            by simp only [List.length_cons]; omega⟩
+        | refine ⟨a,p::b,ha,hb.cons_cons _,?_,by simp only [List.length_cons]; omega⟩
+          intro x i
+          rcases List.mem_cons.mp i with rfl|i
+          · simp
+          · exact List.mem_append.mpr ((List.mem_append.mp (c i)).imp_right (List.mem_cons_of_mem _))
+  exact aux (by cases e with
+    | nil => exact .nil
+    | right t => exact .right t
+    | both t => exact .both t) m
+
+end Ticket.Certificate
+
+/- Ticket/Compile.lean -/
+
+/-! Compile an actual bounded proof into a checked book. Unmarked claims
+with the same key are interchangeable. The proof may be much larger. -/
+namespace Ticket.Certificate
+open Boundary
+
+variable {a b : Ty} {k : Bool} {z : Ctx} {e s : Scope} {x : Pos}
+   {t : Shape Ty} {lo : Nat}
+
+theorem root_small (a : Ty) : Small a ⟨false,binders a,result a⟩ := by
+  have aux (b : Ty) : result b ∈ b.spine := by
+    induction b with
+    | atom => exact Ty.mem_spine _
+    | arr u v _ ih => exact List.mem_cons_of_mem _ ih
+  have nil : binders (result a) = [] := by
+    have i := result_atomic a
+    cases he : result a with
+    | atom => rfl
+    | arr => rw [he,Ty.order] at i; omega
+  refine ⟨spine_sub a.self_mem (aux a),?_⟩
+  simp [nil]
+
+theorem assemble (low : a.order ≤ 2) (p : Builds id t k z b)
+    (ok : Small a ⟨k,z,b⟩) (body : k = true ∨ b.order = 0)
+    (h : types e = z) (sub : e.Sublist (outer a)) (need : s.Sublist e)
+    (ht : t.height ≤ limit a) :
+    ∃ x, e.head? = some x ∧ Packed a ⟨k,b,x,t.height,s⟩ := by
+  induction p generalizing e s with
+  | @var y =>
+    match e with
+    | [] => contradiction
+    | x :: xs =>
+      have g := List.cons.inj h
+      have eq : xs = [] := by
+        have i : types xs = [] := g.2
+        simpa [types] using i
+      subst xs
+      have v := sub.mem List.mem_cons_self
+      exact ⟨x,rfl,pack_base ⟨ok.1,v,ht,need.trans sub⟩
+        ⟨rfl,g.1.symm,rfl,v,need.subset⟩⟩
+  | lam => simp [Ty.order] at body
+  | @neu _ y t p ih =>
+    rw [Shape.height] at ht
+    obtain ⟨x,i,j⟩ := ih ok.neu (.inl rfl) h sub need (by omega)
+    exact ⟨x,i,pack_up (l := ⟨true,y,x,t.height,s⟩) ⟨ok.1,sub.mem (List.mem_of_mem_head? (by simp [i])),ht,need.trans sub⟩
+      ⟨rfl,rfl,rfl,rfl,rfl,List.Subset.refl _⟩ rfl j⟩
+  | @app u v l r w t f fn arg cover ih jh =>
+    rw [Shape.height] at ht
+    obtain ⟨lf,rg⟩ := ok.app low fn.normal cover
+    obtain ⟨l',r',split,hl,hr⟩ := ordered_exists cover h
+    obtain ⟨ds,es,il,ir,both,len⟩ := distribute need split
+    have ua : u.order = 0 := by
+      obtain ⟨y,o,j⟩ := fn.normal.head rfl
+      have ord := Nat.le_trans (spine_order j) (binder_low low (lf.context.mem o))
+      rw [Ty.order] at ord
+      omega
+    obtain ⟨x,i,p⟩ := ih lf (.inl rfl) hl (split.sublists.1.trans sub) il (by omega)
+    obtain ⟨y,j,q⟩ := jh rg (.inr ua) hr (split.sublists.2.trans sub) ir (by omega)
+    obtain ⟨l₁,rfl⟩ := List.head?_eq_some_iff.mp i
+    obtain ⟨r₁,rfl⟩ := List.head?_eq_some_iff.mp j
+    have le := (newest_iff (descending a) (split.sublists.1.trans sub)
+      (split.sublists.2.trans sub)).mpr ⟨_,sub,split⟩
+    have m := (split.sublists.2.trans sub).mem List.mem_cons_self
+    exact ⟨y,split.newest,pack_join (l := ⟨true,u ⟶ v,x,t.height,ds⟩)
+      (r := ⟨false,u,y,f.height,es⟩) ⟨ok.1,m,ht,need.trans sub⟩
+      ⟨rfl,rfl,rfl,rfl,le,rfl,rfl,both⟩ len p q⟩
+
+end Ticket.Certificate
+
+/- Ticket/Compress.lean -/
+
+/-! Only the four fields of an unmarked row matter. Intersect the
+polynomial universe of these rows and the charged rows with the book.
+No requirements or justifications change under this operation. -/
+namespace Ticket.Certificate
+open Boundary
+
+def keys (a : Ty) : Book :=
+  a.subs.flatMap (fun b => (outer a).flatMap (fun x =>
+    (List.range (limit a + 1)).flatMap (fun h =>
+      [⟨true,b,x,h,[]⟩,⟨false,b,x,h,[]⟩])))
+
+def budget (a : Ty) :=
+  a.subs.length * ((binders a).length * ((limit a + 1) * 2)) +
+    limit a * (binders a).length
+
+variable {a : Ty} {q : Claim} {db es : Book} {lo : Nat}
+
+theorem keys_length (a : Ty) : (keys a).length =
+    a.subs.length * ((binders a).length * ((limit a + 1) * 2)) := by
+  have h : (keys a).length =
+      a.subs.length * ((outer a).length * ((List.range (limit a+1)).length * 2)) := by
+    unfold keys
+    apply flat_length
+    intro b
+    apply flat_length
+    intro x
+    apply flat_length
+    intro n
+    rfl
+  simpa only [outer,number_length,List.length_range] using h
+
+theorem in_keys (h : BoundedRow a q) (g : q.need = []) : q ∈ keys a := by
+  obtain ⟨k,b,x,t,l⟩ := q
+  change l = [] at g
+  subst l
+  refine List.mem_flatMap.mpr ⟨b,h.1,List.mem_flatMap.mpr ⟨x,h.2.1,
+    List.mem_flatMap.mpr ⟨t,List.mem_range.mpr (Nat.lt_succ_of_le h.2.2.1),?_⟩⟩⟩
+  cases k <;> simp
+
+theorem compress (p : Packed a q) :
+    ∃ db, q ∈ db ∧ db.length ≤ budget a ∧
+      ∀ r ∈ db, BoundedRow a r ∧ Step (outer a) db r := by
+  obtain ⟨ds,es,i,c,g⟩ := p
+  let xs := (keys a ++ es).filter (fun y => decide (y ∈ ds))
+  have eq : ds ⊆ xs := by
+    intro v j
+    obtain ⟨u,_,d⟩ := c _ j
+    exact List.mem_filter.mpr
+      ⟨List.mem_append.mpr (d.imp_left (in_keys u)),decide_eq_true j⟩
+  refine ⟨xs,eq i,?_,?_⟩
+  · obtain ⟨_,_,lt,sub⟩ := (c _ i).1
+    have b := sub.length_le
+    rw [outer,number_length] at b
+    apply Nat.le_trans (List.length_filter_le _ _)
+    rw [List.length_append,keys_length,budget]
+    exact Nat.add_le_add (Nat.le_refl _) (Nat.le_trans g (Nat.mul_le_mul lt b))
+  · intro r j
+    obtain ⟨h,l,_⟩ := c r (of_decide_eq_true (List.mem_filter.mp j).2)
+    exact ⟨h,l.grow eq⟩
+
+theorem check_complete (low : a.order ≤ 2) (h : Boundary.Body id a lo) :
+    ∃ db : Book, db.length ≤ budget a ∧ (∀ q ∈ db, BoundedRow a q) ∧
+      check a lo db = true := by
+  obtain ⟨t,p,i,j⟩ := h
+  obtain ⟨x,_,d⟩ := assemble (s := outer a) low p (root_small a)
+    (.inr (result_atomic a)) (number_types _) (.refl _) (.refl _)
+    (Nat.le_trans (Nat.le_add_right _ _) j)
+  obtain ⟨db,m,k,u⟩ := compress d
+  exact ⟨db,k,fun r v => (u r v).1,decide_eq_true
+    ⟨fun r v => (u r v).2,_,m,rfl,rfl,List.Subset.refl _,i,j⟩⟩
+
+def Certified (a : Ty) (lo : Nat) :=
+  ∃ db : Book, db.length ≤ budget a ∧ (∀ q ∈ db, BoundedRow a q) ∧ check a lo db = true
+
+theorem certified_iff (low : a.order ≤ 2) : Certified a lo ↔ Boundary.Body id a lo := by
+  constructor
+  · rintro ⟨_,_,_,i⟩
+    exact check_sound i
+  · exact check_complete low
+
+theorem certificates (low : a.order ≤ 2) :
+    (Certified a 0 ↔ Prov a) ∧ (Certified a (heightLimit a) ↔ ¬ Listed (Inhabitant a)) := by
+  rw [certified_iff low,certified_iff low,projection_finite id]
+  exact body_iff id low
+
+end Ticket.Certificate
+
+/- Ticket/Slots.lean -/
+
+/-! A Boolean relational representation of the bounded certificate.
+The same requirement bits may serve several rows. Soundness never
+requires that the guessed relation describe a function. -/
+namespace Ticket.Certificate
+open Boundary
+
+abbrev Cell := Nat × Claim
+abbrev Address := Sum Cell (Nat × Pos)
+abbrev Guess := Address → Bool
+
+def cells (a : Ty) := (List.range (budget a)).flatMap fun i => (keys a).map fun q => (i,q)
+
+def readRow (a : Ty) (g : Guess) (c : Cell) : Claim :=
+  { c.2 with need := (outer a).filter (fun p => g (.inr (c.1,p))) }
+
+def readBook (a : Ty) (g : Guess) : Book :=
+  ((cells a).filter fun c => g (.inl c)).map (readRow a g)
+
+def encode (db : Book) : Guess
+  | .inl c => decide (∃ q ∈ db, db.idxOf q = c.1 ∧ { q with need := [] } = c.2)
+  | .inr j => decide (∃ q ∈ db, db.idxOf q = j.1 ∧ j.2 ∈ q.need)
+
+variable {a : Ty} {q r : Claim} {db : Book} {c : Cell} {g : Guess} {lo : Nat}
+
+theorem readBook_mem : q ∈ readBook a g ↔
+    ∃ c ∈ cells a, g (.inl c) = true ∧ readRow a g c = q := by
+  simp only [readBook,List.mem_map,List.mem_filter,and_assoc]
+
+theorem same_index (i : q ∈ db) (j : r ∈ db) (e : db.idxOf q = db.idxOf r) : q = r := by
+  have h := List.idxOf_lt_length_of_mem i
+  have t := List.idxOf_lt_length_of_mem j
+  have p := congrArg (fun n => db[n]?) e
+  simpa only [List.getElem?_eq_getElem h,List.getElem?_eq_getElem t,
+    List.getElem_idxOf,Option.some.injEq] using p
+
+theorem recover (i : q ∈ db) (b : BoundedRow a q) :
+    readRow a (encode db) (db.idxOf q,{ q with need := [] }) = q := by
+  let p : Pos → Bool := fun x => encode db (.inr (db.idxOf q,x))
+  have hp (x : Pos) : p x = true ↔ x ∈ q.need := by
+    simp only [p,encode,decide_eq_true_eq]
+    constructor
+    · rintro ⟨r,j,e,m⟩; rwa [← same_index j i e]
+    · intro m; exact ⟨q,i,rfl,m⟩
+  have e : (outer a).filter p = q.need := by
+    have s := b.2.2.2.filter p
+    rw [List.filter_eq_self.mpr (fun x j => (hp x).mpr j)] at s
+    have sub : (outer a).filter p ⊆ q.need := fun {x} m =>
+      (hp x).mp (List.mem_filter.mp m).2
+    exact (s.eq_of_length (Nat.le_antisymm s.length_le
+      (List.Nodup.length_le_of_subset ((desc_nodup (descending a)).filter p) sub))).symm
+  change { q with need := (outer a).filter p } = q
+  rw [e]
+
+theorem round_trip (n : db.length ≤ budget a) (b : ∀ q ∈ db, BoundedRow a q) :
+    q ∈ readBook a (encode db) ↔ q ∈ db := by
+  rw [readBook_mem]
+  constructor
+  · rintro ⟨⟨i,r⟩,_,h,e⟩
+    simp only [encode,decide_eq_true_eq] at h
+    obtain ⟨t,j,rfl,rfl⟩ := h
+    rw [recover j (b t j)] at e
+    exact e ▸ j
+  · intro i
+    have u := b q i
+    refine ⟨(db.idxOf q,{q with need := []}),?_,?_,recover i u⟩
+    · exact List.mem_flatMap.mpr ⟨_,List.mem_range.mpr
+        (Nat.lt_of_lt_of_le (List.idxOf_lt_length_of_mem i) n),
+        List.mem_map.mpr ⟨_,in_keys (q := { q with need := [] })
+          ⟨u.1,u.2.1,u.2.2.1,List.nil_sublist _⟩ rfl,rfl⟩⟩
+    · exact decide_eq_true ⟨q,i,rfl,rfl⟩
+
+theorem relational (low : a.order ≤ 2) :
+    (∃ g, Accepts a lo (readBook a g)) ↔ Boundary.Body id a lo := by
+  constructor
+  · rintro ⟨g,h⟩
+    exact check_sound (db := readBook a g) (decide_eq_true h)
+  · intro h
+    obtain ⟨db,n,b,c⟩ := check_complete low h
+    obtain ⟨s,q,i,t⟩ := of_decide_eq_true c
+    have u : db ⊆ readBook a (encode db) := fun _ i => (round_trip n b).mpr i
+    exact ⟨encode db,fun r j => (s r ((round_trip n b).mp j)).grow u,q,u i,t⟩
+
+end Ticket.Certificate
+
+/- Ticket/Algebra.lean -/
+
+/-! A closed algebra of finite data and list programs. Counters are unary.
+Only type atoms have binary identifiers. There is no instruction turning
+a binary identifier into a counter. -/
+namespace Ticket.Complexity
+
+open Boundary Certificate
+
+class inductive Data : Type → Type 1 where
+  | nat : Data Nat
+  | bool : Data Bool
+  | ty : Data Ty
+  | claim : Data Claim
+  | prod {A B : Type} : Data A → Data B → Data (A × B)
+  | sum {A B : Type} : Data A → Data B → Data (Sum A B)
+  | list {A : Type} : Data A → Data (List A)
+
+attribute [instance] Data.nat Data.bool Data.ty Data.claim
+instance {A B : Type} [a : Data A] [b : Data B] : Data (A × B) := .prod a b
+instance {A B : Type} [a : Data A] [b : Data B] : Data (Sum A B) := .sum a b
+instance {A : Type} [a : Data A] : Data (List A) := .list a
+
+def bits : Ty → Nat
+  | .atom n => n.log2 + 2
+  | .arr a b => bits a + bits b + 1
+
+def volume {A : Type} (w : A → Nat) (xs : List A) :=
+  (xs.map (fun x => w x + 1)).sum
+
+def weight : {A : Type} → [Data A] → A → Nat
+  | _, .nat, n => n
+  | _, .bool, _ => 1
+  | _, .ty, a => bits a
+  | _, .claim, q => bits q.ty + (q.top.1 + bits q.top.2 + 1) + q.ht + 4 +
+      volume (fun p : Pos => p.1 + bits p.2 + 1) q.need
+  | _, .prod a b, x => @weight _ a x.1 + @weight _ b x.2 + 1
+  | _, .sum a b, x => Sum.elim (@weight _ a) (@weight _ b) x + 1
+  | _, .list a, xs => volume (@weight _ a) xs
+
+/-- The instruction set is closed. Equality denotes structural comparison.
+The result of an instruction depends only on its displayed operands. -/
+inductive Op : {A B : Type} → [Data A] → [Data B] → (A → B) → Prop where
+  | fst {A B : Type} [Data A] [Data B] : Op (@Prod.fst A B)
+  | snd {A B : Type} [Data A] [Data B] : Op (@Prod.snd A B)
+  | inl {A B : Type} [Data A] [Data B] : Op (@Sum.inl A B)
+  | inr {A B : Type} [Data A] [Data B] : Op (@Sum.inr A B)
+  | eq {A : Type} [Data A] [DecidableEq A] :
+      Op (fun p : A × A => decide (p.1 = p.2))
+  | ite {A : Type} [Data A] :
+      Op (fun p : Bool × A × A => if p.1 then p.2.1 else p.2.2)
+  | le : Op (fun p : Nat × Nat => decide (p.1 ≤ p.2))
+  | lt : Op (fun p : Nat × Nat => decide (p.1 < p.2))
+  | add : Op (fun p : Nat × Nat => p.1 + p.2)
+  | sub : Op (fun p : Nat × Nat => p.1 - p.2)
+  | mul : Op (fun p : Nat × Nat => p.1 * p.2)
+  | half : Op (fun n : Nat => n / 2)
+  | parity : Op (fun n : Nat => n % 2)
+  | len {A : Type} [Data A] : Op (@List.length A)
+  | range : Op List.range
+  | cons {A : Type} [Data A] : Op (fun p : A × List A => p.1 :: p.2)
+  | append {A : Type} [Data A] : Op (fun p : List A × List A => p.1 ++ p.2)
+  | atD {A : Type} [Data A] :
+      Op (fun p : List A × Nat × A => (p.1[p.2.1]?).getD p.2.2)
+  | index {A : Type} [Data A] [BEq A] [LawfulBEq A] :
+      Op (fun p : List A × A => p.1.idxOf p.2)
+  | atom : Op Ty.atom
+  | arr : Op (fun p : Ty × Ty => p.1 ⟶ p.2)
+  | order : Op Ty.order
+  | subs : Op Ty.subs
+  | spine : Op binders
+  | finalTy : Op result
+  | number : Op Certificate.number
+  | close : Op (fun p : Ctx × Ty => Ticket.close p.1 p.2)
+  | arrows : Op (fun p : Ctx × Ty => p.1.foldr Ty.arr p.2)
+  | row : Op (fun p : Bool × Ty × Pos × Nat =>
+      Claim.mk p.1 p.2.1 p.2.2.1 p.2.2.2 [])
+  | mode : Op Claim.k
+  | label : Op Claim.ty
+  | newest : Op Claim.top
+  | height : Op Claim.ht
+
+/-- Bounded iteration always reads a previously computed list. The body
+sees the original input and a single element, never an accumulator. -/
+inductive Program : {A B : Type} → [Data A] → [Data B] → (A → B) → Type 1 where
+  | input {A : Type} [Data A] : Program (fun x : A => x)
+  | lit {A B : Type} [Data A] [Data B] (y : B) : Program (fun _ : A => y)
+  | prim {A B : Type} [Data A] [Data B] {f : A → B} : Op f → Program f
+  | pair {A B C : Type} [Data A] [Data B] [Data C] {f : A → B} {g : A → C} :
+      Program f → Program g → Program (fun x => (f x, g x))
+  | seq {A B C : Type} [Data A] [Data B] [Data C] {g : B → C} {f : A → B} :
+      Program g → Program f → Program (fun x => g (f x))
+  | split {A B C : Type} [Data A] [Data B] [Data C] {f : A → C} {g : B → C} :
+      Program f → Program g → Program (Sum.elim f g)
+  | flat {A B C : Type} [Data A] [Data B] [Data C]
+      {xs : A → List B} {f : A → B → List C} :
+      Program xs → Program (fun p : A × B => f p.1 p.2) →
+      Program (fun x => (xs x).flatMap (f x))
+
+def P {A B : Type} [Data A] [Data B] (f : A → B) := Nonempty (Program f)
+
+end Ticket.Complexity
+
+/- Ticket/Combinators.lean -/
+
+/-! Derived typing rules for the program algebra. -/
+namespace Ticket.Complexity.P
+open Boundary Certificate
+variable {X Y Z : Type} [Data X] [Data Y] [Data Z]
+
+theorem input : P (fun x : X => x) := ⟨.input⟩
+
+theorem lit {y : Y} : P (fun _ : X => y) := ⟨.lit y⟩
+
+theorem prim {f : X → Y} (h : Op f) : P f := ⟨.prim h⟩
+
+theorem pair {f : X → Y} {g : X → Z} (h : P f) (i : P g) :
+    P (fun x => (f x,g x)) := by
+  obtain ⟨h⟩ := h
+  obtain ⟨i⟩ := i
+  exact ⟨.pair h i⟩
+
+theorem comp {g : Y → Z} {f : X → Y} (h : P g) (i : P f) :
+    P (fun x => g (f x)) := by
+  obtain ⟨h⟩ := h
+  obtain ⟨i⟩ := i
+  exact ⟨.seq h i⟩
+
+theorem split {f : X → Z} {g : Y → Z} (h : P f) (i : P g) :
+    P (Sum.elim f g) := by
+  obtain ⟨h⟩ := h
+  obtain ⟨i⟩ := i
+  exact ⟨.split h i⟩
+
+theorem flat {xs : X → List Y} {f : X → Y → List Z} (h : P xs)
+    (i : P (fun p : X × Y => f p.1 p.2)) :
+    P (fun x => (xs x).flatMap (f x)) := by
+  obtain ⟨h⟩ := h
+  obtain ⟨i⟩ := i
+  exact ⟨.flat h i⟩
+
+theorem fst {a : X → Y × Z} (h : P a) :
+    P (fun x => (a x).1) := comp (prim .fst) h
+
+theorem snd {a : X → Y × Z} (h : P a) :
+    P (fun x => (a x).2) := comp (prim .snd) h
+
+theorem inl {a : X → Y} (h : P a) :
+    P (fun x => @Sum.inl Y Z (a x)) := comp (prim .inl) h
+
+theorem inr {a : X → Z} (h : P a) :
+    P (fun x => @Sum.inr Y Z (a x)) := comp (prim .inr) h
+
+theorem half {a : X → Nat} (h : P a) :
+    P (fun x => a x / 2) := comp (prim .half) h
+
+theorem parity {a : X → Nat} (h : P a) :
+    P (fun x => a x % 2) := comp (prim .parity) h
+
+theorem len {a : X → List Y} (h : P a) :
+    P (fun x => (a x).length) := comp (prim .len) h
+
+theorem range {a : X → Nat} (h : P a) :
+    P (fun x => List.range (a x)) := comp (prim .range) h
+
+theorem atom {a : X → Nat} (h : P a) :
+    P (fun x => Ty.atom (a x)) := comp (prim .atom) h
+
+theorem order {a : X → Ty} (h : P a) :
+    P (fun x => (a x).order) := comp (prim .order) h
+
+theorem subs {a : X → Ty} (h : P a) :
+    P (fun x => (a x).subs) := comp (prim .subs) h
+
+theorem spine {a : X → Ty} (h : P a) :
+    P (fun x => binders (a x)) := comp (prim .spine) h
+
+theorem finalTy {a : X → Ty} (h : P a) :
+    P (fun x => result (a x)) := comp (prim .finalTy) h
+
+theorem number {a : X → Ctx} (h : P a) :
+    P (fun x => Certificate.number (a x)) := comp (prim .number) h
+
+theorem mode {a : X → Claim} (h : P a) :
+    P (fun x => (a x).k) := comp (prim .mode) h
+
+theorem label {a : X → Claim} (h : P a) :
+    P (fun x => (a x).ty) := comp (prim .label) h
+
+theorem newest {a : X → Claim} (h : P a) :
+    P (fun x => (a x).top) := comp (prim .newest) h
+
+theorem height {a : X → Claim} (h : P a) :
+    P (fun x => (a x).ht) := comp (prim .height) h
+
+theorem eq [DecidableEq Y] {a : X → Y} {b : X → Y} (h : P a) (i : P b) :
+    P (fun x => decide (a x = b x)) := comp (prim .eq) (pair h i)
+
+theorem le {a : X → Nat} {b : X → Nat} (h : P a) (i : P b) :
+    P (fun x => decide (a x ≤ b x)) := comp (prim .le) (pair h i)
+
+theorem lt {a : X → Nat} {b : X → Nat} (h : P a) (i : P b) :
+    P (fun x => decide (a x < b x)) := comp (prim .lt) (pair h i)
+
+theorem add {a : X → Nat} {b : X → Nat} (h : P a) (i : P b) :
+    P (fun x => a x + b x) := comp (prim .add) (pair h i)
+
+theorem sub {a : X → Nat} {b : X → Nat} (h : P a) (i : P b) :
+    P (fun x => a x - b x) := comp (prim .sub) (pair h i)
+
+theorem mul {a : X → Nat} {b : X → Nat} (h : P a) (i : P b) :
+    P (fun x => a x * b x) := comp (prim .mul) (pair h i)
+
+theorem cons {a : X → Y} {b : X → List Y} (h : P a) (i : P b) :
+    P (fun x => a x :: b x) := comp (prim .cons) (pair h i)
+
+theorem append {a : X → List Y} {b : X → List Y} (h : P a) (i : P b) :
+    P (fun x => a x ++ b x) := comp (prim .append) (pair h i)
+
+theorem index [BEq Y] [LawfulBEq Y] {a : X → List Y} {b : X → Y} (h : P a) (i : P b) :
+    P (fun x => (a x).idxOf (b x)) := comp (prim .index) (pair h i)
+
+theorem arr {a : X → Ty} {b : X → Ty} (h : P a) (i : P b) :
+    P (fun x => a x ⟶ b x) := comp (prim .arr) (pair h i)
+
+theorem close {a : X → Ctx} {b : X → Ty} (h : P a) (i : P b) :
+    P (fun x => Ticket.close (a x) (b x)) := comp (prim .close) (pair h i)
+
+theorem arrows {a : X → Ctx} {b : X → Ty} (h : P a) (i : P b) :
+    P (fun x => (a x).foldr Ty.arr (b x)) := comp (prim .arrows) (pair h i)
+
+theorem atD {l : X → List Y} {a : X → Nat} {d : X → Y} (h : P l) (i : P a) (j : P d) :
+    P (fun x => ((l x)[a x]?).getD (d x)) := comp (prim .atD) (pair h (pair i j))
+
+theorem row {k : X → Bool} {a : X → Ty} {p : X → Pos} {n : X → Nat}
+    (h : P k) (i : P a) (j : P p) (l : P n) :
+    P (fun x => Claim.mk (k x) (a x) (p x) (n x) []) :=
+  comp (prim .row) (pair h (pair i (pair j l)))
+
+theorem mux {b : X → Bool} {l r : X → Y} (h : P b) (i : P l) (j : P r) :
+    P (fun x => if b x then l x else r x) := comp (prim .ite) (pair h (pair i j))
+
+theorem branch {b : X → Prop} [DecidablePred b] {l r : X → Y}
+    (h : P (fun x => decide (b x))) (i : P l) (j : P r) :
+    P (fun x => if b x then l x else r x) := by
+  simpa only [decide_eq_true_eq] using mux h i j
+
+theorem map {xs : X → List Y} {f : X → Y → Z} (h : P xs)
+    (i : P (fun p : X × Y => f p.1 p.2)) :
+    P (fun x => (xs x).map (f x)) := by
+  have e (x : X) (l : List Y) : l.map (f x) = l.flatMap (fun y => [f x y]) := by
+    induction l <;> simp_all
+  simp only [e]
+  exact flat h (cons i lit)
+
+theorem filter {xs : X → List Y} {f : X → Y → Bool} (h : P xs)
+    (i : P (fun p : X × Y => f p.1 p.2)) :
+    P (fun x => (xs x).filter (f x)) := by
+  have e (x : X) (l : List Y) :
+      l.filter (f x) = l.flatMap (fun y => if f x y then [y] else []) := by
+    induction l with
+    | nil => rfl
+    | cons y l ih => cases t : f x y <;> simp [t,ih]
+  simp only [e]
+  exact flat h (mux i (cons (snd input) lit) lit)
+
+theorem maximum {a b : X → Nat} (h : P a) (i : P b) :
+    P (fun x => max (a x) (b x)) := by
+  have t : (fun x => max (a x) (b x)) = (fun x => if a x ≤ b x then b x else a x) := by
+    funext x
+    split <;> omega
+  rw [t]
+  exact branch (le h i) i h
+
+end Ticket.Complexity.P
+
+/- Ticket/Weights.lean -/
+
+/-! Polynomial bounds for every instruction, in the stated tree encoding. -/
+namespace Ticket.Complexity
+open Certificate Boundary
+
+variable {X Y : Type} [Data X] [Data Y]
+
+@[simp] theorem wNat (n : Nat) : weight n = n := rfl
+@[simp] theorem wBool (b : Bool) : weight b = 1 := rfl
+@[simp] theorem wTy (a : Ty) : weight a = bits a := rfl
+@[simp] theorem wClaim (q : Claim) : weight q =
+    bits q.ty + (q.top.1 + bits q.top.2 + 1) + q.ht + 4 +
+      volume (fun p : Pos => p.1 + bits p.2 + 1) q.need := rfl
+@[simp] theorem wPair (x : X) (y : Y) : weight (x,y) = weight x + weight y + 1 := rfl
+@[simp] theorem wInl (x : X) : weight (@Sum.inl X Y x) = weight x + 1 := rfl
+@[simp] theorem wInr (y : Y) : weight (@Sum.inr X Y y) = weight y + 1 := rfl
+theorem wList (l : List X) : weight l = volume weight l := rfl
+
+@[simp] theorem wNil : weight ([] : List X) = 0 := rfl
+@[simp] theorem wCons (x : X) (l : List X) : weight (x::l) = weight x + 1 + weight l := by
+  simp only [wList, volume, List.map_cons, List.sum_cons]
+
+@[simp] theorem wAppend (l r : List X) : weight (l ++ r) = weight l + weight r := by
+  simp only [wList,volume,List.map_append,List.sum_append]
+
+theorem wLength (l : List X) : l.length ≤ weight l := by
+  induction l with
+  | nil => exact Nat.zero_le _
+  | cons x l ih => rw [List.length_cons,wCons]; omega
+
+theorem wMem {x : X} {l : List X} (i : x ∈ l) : weight x ≤ weight l := by
+  induction l with
+  | nil => cases i
+  | cons y l ih =>
+    rw [wCons]
+    rcases List.mem_cons.mp i with h|h
+    · subst x; omega
+    · have := ih h; omega
+
+theorem wEach {l : List X} {m : Nat} (h : ∀ x ∈ l, weight x ≤ m) :
+    weight l ≤ l.length * (m+1) := by
+  induction l with
+  | nil => simp
+  | cons y l ih =>
+    have i := h y (.head _)
+    have j := ih (fun x u => h x (.tail _ u))
+    rw [wCons,List.length_cons,Nat.succ_mul]
+    omega
+
+theorem wSubs (a : Ty) : a.subs.length ≤ bits a ∧ ∀ b ∈ a.subs, bits b ≤ bits a := by
+  induction a with
+  | atom n => simp [bits,Ty.subs]
+  | arr a b ih jh =>
+    simp only [bits, Ty.subs, List.length_cons, List.length_append]
+    constructor
+    · omega
+    · intro t i
+      rcases List.mem_cons.mp i with rfl|i
+      · rw [bits]; exact Nat.le_refl _
+      · rcases List.mem_append.mp i with i|i
+        · have := ih.2 _ i; omega
+        · have := jh.2 _ i; omega
+
+theorem wSpine (a : Ty) : a.order ≤ bits a ∧ weight (binders a) + bits (result a) = bits a := by
+  induction a with
+  | atom => simp [Ty.order,binders,result]
+  | arr a b ih jh =>
+    simp only [Ty.order,bits,binders,wAppend,wCons,wTy,wNil,result]
+    omega
+
+theorem wNumber (z : Ctx) (p : Pos) (i : p ∈ number z) :
+    weight p ≤ weight z * 2 + 1 := by
+  induction z with
+  | nil => cases i
+  | cons x z ih =>
+    rw [wCons]
+    rcases List.mem_cons.mp i with rfl|i
+    · rw [wPair,wNat]
+      have := wLength z
+      omega
+    · have := ih i; omega
+
+theorem wClose (z : Ctx) (a : Ty) : bits (close z a) = weight z + bits a ∧
+    bits (z.foldr Ty.arr a) = weight z + bits a := by
+  induction z generalizing a with
+  | nil => simp [close]
+  | cons x z ih =>
+    rw [close,List.foldr_cons,(ih _).1,bits,bits,(ih _).2,wCons,wTy]
+    omega
+
+def square (n : Nat) := (n+4) * (2*n+4)
+
+theorem small_square (n : Nat) : 2*n+4 ≤ square n :=
+  Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
+
+theorem wProduct (p : X × Y) : weight p = weight p.1 + weight p.2 + 1 := rfl
+
+set_option maxHeartbeats 800000 in
+theorem Op.size {f : X → Y} (h : Op f) (x : X) :
+    weight (f x) ≤ square (weight x) := by
+  cases h with
+  | mul =>
+    obtain ⟨a,b⟩ := x
+    simp only [wPair,wNat,square]
+    apply Nat.mul_le_mul <;> omega
+  | range =>
+    apply Nat.le_trans (wEach (m := x) (fun y i => by
+      rw [wNat]; exact Nat.le_of_lt (List.mem_range.mp i)))
+    rw [List.length_range,wNat,square]
+    apply Nat.mul_le_mul <;> omega
+  | subs =>
+    apply Nat.le_trans (wEach (m := bits x) (wSubs x).2)
+    rw [wTy,square]
+    have := (wSubs x).1
+    apply Nat.mul_le_mul <;> omega
+  | number =>
+    apply Nat.le_trans (wEach (wNumber x))
+    rw [number_length,square]
+    have := wLength x
+    apply Nat.mul_le_mul <;> omega
+  | index =>
+    exact Nat.le_trans List.idxOf_le_length (Nat.le_trans (wLength x.1)
+      (Nat.le_trans (by rw [wProduct]; omega) (small_square _)))
+  | len => exact Nat.le_trans (wLength _) (Nat.le_trans (by omega) (small_square _))
+  | atD =>
+    obtain ⟨l,i,y⟩ := x
+    apply Nat.le_trans _ (small_square _)
+    simp only [wPair]
+    cases h : l[i]? with
+    | none => change weight y ≤ _; omega
+    | some t =>
+      have := wMem (List.mem_of_getElem? h)
+      change weight t ≤ _
+      omega
+  | atom =>
+    apply Nat.le_trans _ (small_square _)
+    simp only [wTy,bits,wNat]
+    have := Nat.log2_le_self x
+    omega
+  | order | spine | finalTy =>
+    have := wSpine x
+    apply Nat.le_trans _ (small_square _)
+    simp only [wTy,wNat]
+    omega
+  | ite =>
+    apply Nat.le_trans _ (small_square _)
+    simp only [wProduct,wBool]
+    split <;> omega
+  | _ =>
+    apply Nat.le_trans _ (small_square _)
+    simp only [wClaim,wProduct,wTy,wBool,wNat,wInl,wInr,wCons,wAppend,bits,
+      (wClose _ _).1,(wClose _ _).2,volume,List.map_nil,List.sum_nil]
+    omega
+
+end Ticket.Complexity
+
+/- Ticket/Time.lean -/
+
+/-! An operational cost for tree programs. Charge copies at inputs and
+literals, a cubic allowance per primitive, constant work to link pairs
+and branch, and one visit per list cell plus the work of each body.
+Concatenating a newly returned list can reuse its owned spine. -/
+namespace Ticket.Complexity
+
+inductive Poly where
+  | arg
+  | lit (n : Nat)
+  | add (p q : Poly)
+  | mul (p q : Poly)
+  | comp (p q : Poly)
+
+def Poly.run : Poly → Nat → Nat
+  | .arg, n => n
+  | .lit i, _ => i
+  | .add p q, n => p.run n + q.run n
+  | .mul p q, n => p.run n * q.run n
+  | .comp p q, n => p.run (q.run n)
+
+theorem Poly.mono (p : Poly) {m n : Nat} (l : m ≤ n) : p.run m ≤ p.run n := by
+  induction p generalizing m n with
+  | arg => exact l
+  | lit _ => exact .refl
+  | add _ _ ih jh => exact Nat.add_le_add (ih l) (jh l)
+  | mul _ _ ih jh => exact Nat.mul_le_mul (ih l) (jh l)
+  | comp _ _ ih jh => exact ih (jh l)
+
+def cube (n : Nat) := square n * (n+4)
+
+def ticks : {X Y : Type} → [Data X] → [Data Y] → {f : X → Y} → Program f → X → Nat
+  | _, _, _, _, _, @Program.input X i, x => @weight X i x + 1
+  | _, _, _, _, _, @Program.lit _ Y _ i y, _ => @weight Y i y + 1
+  | _, _, _, _, _, @Program.prim X _ i _ _ _, x => cube (@weight X i x)
+  | _, _, _, _, _, @Program.pair _ _ _ _ _ _ _ _ l r, x => ticks l x + ticks r x + 1
+  | _, _, _, _, _, @Program.seq _ _ _ _ _ _ _ f p q, x => ticks q x + ticks p (f x) + 1
+  | _, _, _, _, _, @Program.split _ _ _ _ _ _ _ _ p q, x => Sum.elim (ticks p) (ticks q) x + 1
+  | _, _, _, _, _, @Program.flat _ _ _ _ _ _ xs _ p q, x =>
+    ticks p x + volume (fun y => ticks q (x,y)) (xs x) + 1
+
+variable {X Y : Type} [Data X] [Data Y] {f : X → Y}
+
+omit [Data X] in
+theorem flat_bound (xs : List X) (t : X → Nat) (g : X → List Y)
+    (n : Nat) (b : ∀ x ∈ xs, t x + weight (g x) ≤ n) :
+    volume t xs + weight (xs.flatMap g) ≤ xs.length * (n+1) := by
+  induction xs with
+  | nil => simp [volume]
+  | cons x xs ih =>
+    have i := b x (.head _)
+    have j := ih (fun y h => b y (.tail _ h))
+    rw [show volume t (x::xs) = t x + 1 + volume t xs by simp [volume],
+      List.flatMap_cons,wAppend,List.length_cons,Nat.succ_mul]
+    omega
+
+open Poly in
+theorem polynomial (p : Program f) :
+    ∃ q : Poly, ∀ x, ticks p x + weight (f x) ≤ q.run (weight x) := by
+  induction p with
+  | input =>
+    refine ⟨add (add arg arg) (lit 1),?_⟩
+    intro x; rw [ticks]; simp only [run]; omega
+  | lit y =>
+    refine ⟨lit (weight y + 1 + weight y),?_⟩
+    intro x; rw [ticks,run]; exact Nat.le_refl _
+  | prim h =>
+    let s := mul (add arg (lit 4)) (add (mul (lit 2) arg) (lit 4))
+    refine ⟨add (mul s (add arg (lit 4))) s,?_⟩
+    intro x; rw [ticks]
+    exact Nat.add_le_add (Nat.le_refl _) (h.size x)
+  | pair _ _ ih jh =>
+    obtain ⟨l,i⟩ := ih
+    obtain ⟨r,j⟩ := jh
+    refine ⟨add (add l r) (lit 2),?_⟩
+    intro x
+    have := i x
+    have := j x
+    rw [ticks,wPair]; simp only [run]; omega
+  | @seq _ _ _ _ _ _ g f _ _ ih jh =>
+    obtain ⟨l,i⟩ := ih
+    obtain ⟨r,j⟩ := jh
+    refine ⟨add (add r (comp l r)) (lit 1),?_⟩
+    intro x
+    have a := j x
+    have b := Nat.le_trans (i (f x)) (l.mono (show weight (f x) ≤ r.run (weight x) by omega))
+    rw [ticks]; simp only [run]; omega
+  | split _ _ ih jh =>
+    obtain ⟨l,i⟩ := ih
+    obtain ⟨r,j⟩ := jh
+    refine ⟨add (add l r) (lit 1),?_⟩
+    intro x; rw [ticks]
+    cases x with
+    | inl x =>
+      have := Nat.le_trans (i x) (l.mono (show weight x ≤ weight x + 1 by omega))
+      simp only [Sum.elim_inl,wInl,run]; omega
+    | inr x =>
+      have := Nat.le_trans (j x) (r.mono (show weight x ≤ weight x + 1 by omega))
+      simp only [Sum.elim_inr,wInr,run]; omega
+  | @flat _ _ _ _ _ _ xs g p t ih jh =>
+    obtain ⟨l,i⟩ := ih
+    obtain ⟨r,j⟩ := jh
+    let inner := comp r (add (add arg l) (lit 1))
+    refine ⟨add (add l (mul l (add inner (lit 1)))) (lit 1),?_⟩
+    intro x
+    have a := i x
+    have b : (xs x).length ≤ l.run (weight x) := Nat.le_trans (wLength _) (by omega)
+    have c := flat_bound (xs x) (fun y => ticks t (x,y)) (g x) (inner.run (weight x))
+      (fun y e => Nat.le_trans (j (x,y)) (r.mono (show weight (x,y) ≤
+        weight x + l.run (weight x) + 1 by rw [wPair]; have := wMem e; omega)))
+    have := Nat.le_trans c (Nat.mul_le_mul_right _ b)
+    rw [ticks]; simp only [run]; omega
+
+theorem P.bound (h : P f) :
+    ∃ p : Program f, ∃ q : Poly, ∀ x, ticks p x + weight (f x) ≤ q.run (weight x) := by
+  obtain ⟨p⟩ := h
+  exact ⟨p, polynomial p⟩
+
+end Ticket.Complexity
+
+/- Ticket/Logic.lean -/
+
+/-! A descriptive model of NP. A fixed formula queries a guessed Boolean
+relation. All quantifier domains and query addresses are computed solely
+from the input and the bound variables by finite list programs. -/
+namespace Ticket.Complexity
+
+abbrev Test (X V : Type) := X → (V → Bool) → Prop
+
+inductive FO (V : Type) [Data V] : {X : Type} → [Data X] → Test X V → Prop where
+  | pure {X : Type} [Data X] {p : X → Bool} (h : P p) : FO V (fun x _ => p x = true)
+  | bit {X : Type} [Data X] {a : X → V} (h : P a) : FO V (fun x g => g (a x) = true)
+  | neg {X : Type} [Data X] {R : Test X V} (h : FO V R) : FO V (fun x g => ¬ R x g)
+  | disj {X : Type} [Data X] {R S : Test X V} (h : FO V R) (i : FO V S) :
+      FO V (fun x g => R x g ∨ S x g)
+  | ex {X Y : Type} [Data X] [Data Y] {xs : X → List Y} {R : X → Y → (V → Bool) → Prop}
+      (h : P xs) (i : FO V (fun p : X × Y => R p.1 p.2)) :
+      FO V (fun x g => ∃ y ∈ xs x, R x y g)
+
+variable {X Y Z V : Type} [Data X] [Data Y] [Data Z] [Data V]
+
+def NP (L : X → Prop) : Prop :=
+  ∃ (V : Type) (d : Data V) (R : Test X V),
+    @FO V d X _ R ∧ ∀ x, L x ↔ ∃ g, R x g
+
+def coNP (L : X → Prop) := NP (fun x => ¬ L x)
+
+def Reduces (L : X → Prop) (M : Y → Prop) : Prop :=
+  ∃ f : X → Y, P f ∧ ∀ x, L x ↔ M (f x)
+
+def Complete (C : {A : Type} → [Data A] → (A → Prop) → Prop) (L : X → Prop) :=
+  C L ∧ ∀ (Y : Type) [Data Y] (M : Y → Prop), C M → Reduces M L
+
+theorem Reduces.trans {L : X → Prop} {M : Y → Prop} {N : Z → Prop}
+    (h : Reduces L M) (i : Reduces M N) : Reduces L N := by
+  obtain ⟨f,p,a⟩ := h
+  obtain ⟨g,q,b⟩ := i
+  exact ⟨_,q.comp p,fun x => (a x).trans (b _)⟩
+
+theorem Reduces.resources {L : X → Prop} {M : Y → Prop} (h : Reduces L M) :
+    ∃ (f : X → Y) (t : Program f) (p : Poly),
+      (∀ x, ticks t x + weight (f x) ≤ p.run (weight x)) ∧ ∀ x, L x ↔ M (f x) := by
+  obtain ⟨f,q,b⟩ := h
+  obtain ⟨t,p,i⟩ := q.bound
+  exact ⟨f,t,p,i,b⟩
+
+namespace FO
+variable {R S : Test X V}
+
+theorem equiv (h : FO V R) (e : ∀ x g, R x g ↔ S x g) : FO V S :=
+  (show R = S by funext x g; exact propext (e x g)) ▸ h
+
+theorem test {p : X → Prop} [DecidablePred p] (h : P (fun x => decide (p x))) :
+    FO V (fun x _ => p x) := (pure h).equiv fun _ _ => decide_eq_true_iff
+
+theorem conj (h : FO V R) (i : FO V S) : FO V (fun x g => R x g ∧ S x g) :=
+  (neg (disj (neg h) (neg i))).equiv fun _ _ => by simp
+
+theorem imp (h : FO V R) (i : FO V S) : FO V (fun x g => R x g → S x g) :=
+  (disj (neg h) i).equiv fun _ _ => by apply Iff.intro <;> grind
+
+theorem all {xs : X → List Y} {T : X → Y → (V → Bool) → Prop}
+    (h : P xs) (i : FO V (fun p : X × Y => T p.1 p.2)) :
+    FO V (fun x g => ∀ y ∈ xs x, T x y g) :=
+  (neg (ex (R := fun x y g => ¬ T x y g) h (neg i))).equiv fun _ _ => by simp
+
+end FO
+end Ticket.Complexity
+
+/- Ticket/Clauses.lean -/
+
+/-! Gates as clauses, including the empty disjunction. Sign true means
+positive. Auxiliary wires occupy the right side of a disjoint sum. -/
+namespace Ticket.Complexity
+
+abbrev Clause (V : Type) := List (V × Bool)
+abbrev CNF (V : Type) := List (Clause V)
+variable {V W A B X : Type}
+
+def Holds (g : V → Bool) (c : Clause V) := ∃ t ∈ c, g t.1 = t.2
+def Models (g : V → Bool) (s : CNF V) := ∀ c ∈ s, Holds g c
+def Satisfies (s : CNF V) := ∃ g, Models g s
+
+def wire (a : V) (c : Clause V) : CNF V :=
+  ((a,false)::c) :: c.map (fun t => [(a,true),(t.1,!t.2)])
+
+def rename (f : V → W) (s : CNF V) : CNF W :=
+  s.map (fun c => c.map (fun t => (f t.1,t.2)))
+
+@[simp] theorem holds_cons (g : V → Bool) (a : V) (b : Bool) (c : Clause V) :
+    Holds g ((a,b)::c) ↔ g a = b ∨ Holds g c := by simp [Holds]
+
+@[simp] theorem holds_nil (g : V → Bool) : ¬ Holds g [] := by simp [Holds]
+
+@[simp] theorem models_cons (g : V → Bool) (c : Clause V) (s : CNF V) :
+    Models g (c::s) ↔ Holds g c ∧ Models g s := by simp [Models]
+
+@[simp] theorem models_append (g : V → Bool) (s t : CNF V) :
+    Models g (s ++ t) ↔ Models g s ∧ Models g t := by simp [Models]; grind
+
+@[simp] theorem models_nil (g : V → Bool) : Models g [] := by simp [Models]
+
+@[simp] theorem models_flat {Y : Type} (g : V → Bool) (ys : List Y) (f : Y → CNF V) :
+    Models g (ys.flatMap f) ↔ ∀ y ∈ ys, Models g (f y) := by simp [Models]; grind
+
+theorem models_rename (f : V → W) (g : W → Bool) (s : CNF V) :
+    Models g (rename f s) ↔ Models (fun v => g (f v)) s := by
+  simp only [Models,Holds,rename,List.forall_mem_map]
+  apply forall_congr'
+  intro c
+  apply forall_congr'
+  intro _
+  constructor
+  · rintro ⟨t,i,h⟩
+    obtain ⟨p,m,rfl⟩ := List.mem_map.mp i
+    exact ⟨p,m,h⟩
+  · rintro ⟨p,m,h⟩
+    exact ⟨_,List.mem_map.mpr ⟨p,m,rfl⟩,h⟩
+
+theorem models_wire (a : V) (c : Clause V) (g : V → Bool) :
+    Models g (wire a c) ↔ (g a = true ↔ Holds g c) := by
+  rw [wire,models_cons,holds_cons]
+  simp only [Models,List.forall_mem_map,holds_cons,holds_nil,or_false]
+  cases h : g a with
+  | true => simp
+  | false =>
+    simp only [true_or,true_and,Bool.false_eq_true,false_or,false_iff,Holds,
+      not_exists,not_and]
+    apply forall_congr'
+    intro t
+    apply forall_congr'
+    intro _
+    cases g t.1 <;> cases t.2 <;> simp
+
+def liftName (f : A → B) : Sum V A → Sum V B := Sum.elim Sum.inl (fun a => .inr (f a))
+
+theorem models_lift (f : A → B) (g : V → Bool) (h : B → Bool) (s : CNF (Sum V A)) :
+    Models (Sum.elim g h) (rename (liftName f) s) ↔
+    Models (Sum.elim g (fun a => h (f a))) s := by
+  rw [models_rename]
+  apply Iff.of_eq
+  apply congrArg (fun k => Models k s)
+  funext x
+  cases x <;> rfl
+
+variable [Data V] [Data W] [Data A] [Data B] [Data X]
+
+theorem P.wire {a : X → V} {c : X → Clause V} (i : P a) (j : P c) :
+    P (fun x => wire (a x) (c x)) := by
+  unfold Complexity.wire
+  apply P.cons (P.cons (i.pair P.lit) j)
+  apply P.map j
+  apply P.cons (P.pair (i.comp P.input.fst) P.lit)
+  apply P.cons _ P.lit
+  apply P.pair P.input.snd.fst
+  have e : (fun p : X × V × Bool => !p.2.2) =
+      (fun p => if p.2.2 then false else true) := by
+    funext p; cases k : p.2.2 <;> rfl
+  rw [e]
+  exact P.mux P.input.snd.snd P.lit P.lit
+
+theorem P.rename {f : V → W} {s : X → CNF V} (h : P f) (i : P s) :
+    P (fun x => rename f (s x)) := by
+  unfold Complexity.rename
+  apply P.map i
+  apply P.map P.input.snd
+  exact P.pair (h.comp P.input.snd.fst) P.input.snd.snd
+
+theorem P.liftName {f : A → B} (h : P f) : P (liftName (V := V) f) :=
+  P.split P.input.inl h.inr
+
+end Ticket.Complexity
+
+/- Ticket/Circuit.lean -/
+
+/-! Tseitin translation. Each gate name includes its entire environment.
+The extension invariant is simultaneous over all environments, so even
+coincident names in a bounded quantification cause no conflict. -/
+namespace Ticket.Complexity
+
+variable {X V A B Y : Type} [Data X] [Data V] [Data A] [Data B] [Data Y]
+
+structure Circuit (V A : Type) [Data V] [Data A] (R : Test X V) where
+  out : X → A
+  rules : X → CNF (Sum V A)
+  address : P out
+  generate : P rules
+  read : ∀ x g h, Models (Sum.elim g h) (rules x) → (h (out x) = true ↔ R x g)
+  extend : ∀ g, ∃ h, ∀ x, Models (Sum.elim g h) (rules x)
+
+namespace Circuit
+
+variable {R S : Test X V}
+
+def test {p : X → Bool} (h : P p) : Circuit V X (fun x _ => p x = true) where
+  out x := x
+  rules x := [[(.inr x,p x)]]
+  address := .input
+  generate := .cons (.cons (.pair (.inr .input) h) .lit) .lit
+  read := by intro x g k i; simp at i; rw [i]
+  extend := by intro g; exact ⟨p,fun x => by simp⟩
+
+def bit {a : X → V} (h : P a) : Circuit V X (fun x g => g (a x) = true) where
+  out x := x
+  rules x := wire (.inr x) [(.inl (a x),true)]
+  address := .input
+  generate := .wire (.inr .input) (.cons (.pair (.inl h) .lit) .lit)
+  read := by intro x g k i; simpa [models_wire] using i
+  extend := by intro g; exact ⟨fun x => g (a x),fun x => by simp [models_wire]⟩
+
+def neg (c : Circuit V A R) : Circuit V (Sum X A) (fun x g => ¬ R x g) where
+  out x := .inl x
+  rules x := rename (liftName Sum.inr) (c.rules x) ++
+    wire (.inr (.inl x)) [(.inr (.inr (c.out x)),false)]
+  address := .inl .input
+  generate := by
+    apply P.append
+    · exact .rename (.liftName (.inr .input)) c.generate
+    · apply P.wire
+      · exact .inr (.inl .input)
+      · apply P.cons
+        · exact .pair c.address.inr.inr .lit
+        · exact .lit
+  read := by
+    intro x g k i
+    simp only [models_append,models_lift,models_wire,holds_cons,holds_nil,or_false,
+      Sum.elim_inr] at i
+    rw [i.2,← c.read x g _ i.1]
+    simp
+  extend := by
+    intro g
+    obtain ⟨k,i⟩ := c.extend g
+    refine ⟨Sum.elim (fun x => !k (c.out x)) k,fun x => ?_⟩
+    simp [models_lift,models_wire,i]
+
+def disj (c : Circuit V A R) (d : Circuit V B S) :
+    Circuit V (Sum X (Sum A B)) (fun x g => R x g ∨ S x g) where
+  out x := .inl x
+  rules x := rename (liftName (fun a => .inr (.inl a))) (c.rules x) ++
+    rename (liftName (fun b => .inr (.inr b))) (d.rules x) ++
+    wire (.inr (.inl x)) [(.inr (.inr (.inl (c.out x))),true),
+      (.inr (.inr (.inr (d.out x))),true)]
+  address := .inl .input
+  generate := by
+    apply P.append
+    · apply P.append
+      · exact .rename (.liftName (.inr (.inl .input))) c.generate
+      · exact .rename (.liftName (.inr (.inr .input))) d.generate
+    · apply P.wire
+      · exact .inr (.inl .input)
+      · apply P.cons
+        · exact .pair c.address.inl.inr.inr .lit
+        · apply P.cons
+          · exact .pair d.address.inr.inr.inr .lit
+          · exact .lit
+  read := by
+    intro x g k i
+    simp only [models_append,models_lift,models_wire,holds_cons,holds_nil,or_false,
+      Sum.elim_inr] at i
+    rw [i.2,← c.read x g _ i.1.1,← d.read x g _ i.1.2]
+  extend := by
+    intro g
+    obtain ⟨k,i⟩ := c.extend g
+    obtain ⟨l,j⟩ := d.extend g
+    refine ⟨Sum.elim (fun x => k (c.out x) || l (d.out x)) (Sum.elim k l),fun x => ?_⟩
+    simp [models_lift,models_wire,i,j]
+
+def ex {xs : X → List Y} {T : X → Y → (V → Bool) → Prop} (h : P xs)
+    (c : Circuit V A (fun p : X × Y => T p.1 p.2)) :
+    Circuit V (Sum X A) (fun x g => ∃ y ∈ xs x, T x y g) where
+  out x := .inl x
+  rules x := (xs x).flatMap (fun y => rename (liftName Sum.inr) (c.rules (x,y))) ++
+    wire (.inr (.inl x)) ((xs x).map (fun y => (.inr (.inr (c.out (x,y))),true)))
+  address := .inl .input
+  generate := by
+    apply P.append
+    · apply P.flat h
+      exact .rename (.liftName (.inr .input)) c.generate
+    · apply P.wire (.inr (.inl .input))
+      apply P.map h
+      exact .pair c.address.inr.inr .lit
+  read := by
+    intro x g k i
+    simp only [models_append,models_flat,models_lift,models_wire,Sum.elim_inr] at i
+    rw [i.2]
+    constructor
+    · rintro ⟨p,m,b⟩
+      obtain ⟨y,j,rfl⟩ := List.mem_map.mp m
+      exact ⟨y,j,(c.read (x,y) g _ (i.1 y j)).mp b⟩
+    · rintro ⟨y,j,b⟩
+      exact ⟨_,List.mem_map.mpr ⟨y,j,rfl⟩,(c.read (x,y) g _ (i.1 y j)).mpr b⟩
+  extend := by
+    intro g
+    obtain ⟨k,i⟩ := c.extend g
+    refine ⟨Sum.elim (fun x => (xs x).any (fun y => k (c.out (x,y)))) k,fun x => ?_⟩
+    simp only [models_append,models_flat,models_lift,models_wire,Sum.elim_inr,Sum.elim_inl,List.any_eq_true]
+    refine ⟨fun y _ => i (x,y),?_⟩
+    constructor
+    · rintro ⟨y,j,b⟩
+      exact ⟨_,List.mem_map.mpr ⟨y,j,rfl⟩,b⟩
+    · rintro ⟨p,m,b⟩
+      obtain ⟨y,j,rfl⟩ := List.mem_map.mp m
+      exact ⟨y,j,b⟩
+
+end Circuit
+
+end Ticket.Complexity
+
+/- Ticket/Satisfiability.lean -/
+
+/-! Source completeness in the descriptive model, without taking a
+satisfiability theorem as a hypothesis. -/
+namespace Ticket.Complexity
+
+variable {X V A : Type} [Data X] [Data V] [Data A] {R : Test X V}
+
+theorem FO.compile (r : FO V R) :
+    ∃ (A : Type) (d : Data A), Nonempty (@Circuit X _ V A _ d R) := by
+  induction r with
+  | pure i => exact ⟨_,_,⟨Circuit.test i⟩⟩
+  | bit i => exact ⟨_,_,⟨Circuit.bit i⟩⟩
+  | neg _ ih =>
+    obtain ⟨A,d,⟨c⟩⟩ := ih
+    exact ⟨_,_,⟨c.neg⟩⟩
+  | disj _ _ ih jh =>
+    obtain ⟨A,d,⟨c⟩⟩ := ih
+    obtain ⟨B,e,⟨b⟩⟩ := jh
+    exact ⟨_,_,⟨c.disj b⟩⟩
+  | ex h _ ih =>
+    obtain ⟨A,d,⟨c⟩⟩ := ih
+    exact ⟨_,_,⟨c.ex h⟩⟩
+
+def Circuit.query (c : Circuit V A R) (x : X) : CNF (Sum V A) :=
+  [(.inr (c.out x),true)] :: c.rules x
+
+theorem Circuit.queryP (c : Circuit V A R) : P c.query := by
+  unfold query
+  apply P.cons _ c.generate
+  exact P.cons (P.pair c.address.inr P.lit) P.lit
+
+theorem Circuit.correct (c : Circuit V A R) (x : X) :
+    (∃ g, R x g) ↔ Satisfies (c.query x) := by
+  constructor
+  · rintro ⟨g,b⟩
+    obtain ⟨h,m⟩ := c.extend g
+    exact ⟨Sum.elim g h,(models_cons _ _ _).mpr
+      ⟨⟨_,.head _,(c.read x g h (m x)).mpr b⟩,m x⟩⟩
+  · rintro ⟨a,h⟩
+    let g := fun v => a (.inl v)
+    let t := fun y => a (.inr y)
+    have e : a = Sum.elim g t := by funext v; cases v <;> rfl
+    rw [e] at h
+    simp only [query,models_cons,holds_cons,holds_nil,or_false,Sum.elim_inr] at h
+    exact ⟨g,(c.read x g t h.2).mp h.1⟩
+
+theorem NP.toCNF {L : X → Prop} (h : NP L) :
+    ∃ (W : Type) (d : Data W), @Reduces X (CNF W) _ (.list (.list (.prod d .bool)))
+      L Satisfies := by
+  obtain ⟨V,v,R,r,e⟩ := h
+  obtain ⟨A,d,⟨c⟩⟩ := r.compile
+  exact ⟨_,.sum v d,c.query,c.queryP,fun x => (e x).trans (c.correct x)⟩
+
+theorem satisfies_np (V : Type) [Data V] : NP (@Satisfies V) := by
+  refine ⟨V,inferInstance,fun s g => Models g s,?_,fun _ => Iff.rfl⟩
+  unfold Models Holds
+  apply FO.all P.input
+  apply FO.ex P.input.snd
+  have p : FO V (fun q : (CNF V × Clause V) × V × Bool =>
+      fun g => g q.2.1 = true) := .bit P.input.snd.fst
+  have t : FO V (fun q : (CNF V × Clause V) × V × Bool =>
+      fun _ => q.2.2 = true) := .pure P.input.snd.snd
+  apply ((p.conj t).disj (p.neg.conj t.neg)).equiv
+  intro q g
+  cases g q.2.1 <;> cases q.2.2 <;> simp
+
+end Ticket.Complexity
+
+/- Ticket/Names.lean -/
+
+/-! Compress arbitrary wire names to unary indices of literal occurrences.
+The first occurrence is canonical even with repeated names or clauses. -/
+namespace Ticket.Complexity
+variable {V : Type}
+
+def names (s : CNF V) : List V := s.flatMap (fun c => c.map Prod.fst)
+
+theorem named {s : CNF V} {c : Clause V} {l : V × Bool} (i : c ∈ s) (m : l ∈ c) :
+    l.1 ∈ names s := List.mem_flatMap.mpr ⟨c,i,List.mem_map.mpr ⟨l,m,rfl⟩⟩
+
+theorem namesP [Data V] : P (@names V) := by
+  unfold names
+  apply P.flat P.input
+  apply P.map P.input.snd
+  exact P.input.snd.fst
+
+section
+variable [BEq V] [LawfulBEq V]
+
+def indexed (s : CNF V) := rename (names s).idxOf s
+
+theorem indexedP [Data V] : P (@indexed V _) := by
+  unfold indexed rename
+  apply P.map P.input
+  apply P.map P.input.snd
+  apply P.pair _ P.input.snd.snd
+  exact P.index (namesP.comp P.input.fst.fst) P.input.snd.fst
+
+theorem indexed_iff (s : CNF V) : Satisfies s ↔ Satisfies (indexed s) := by
+  unfold indexed Satisfies
+  simp only [models_rename]
+  constructor
+  · rintro ⟨g,m⟩
+    refine ⟨fun i => ((names s)[i]?.map g).getD false,?_⟩
+    intro c k
+    obtain ⟨l,j,b⟩ := m c k
+    have t := List.idxOf_lt_length_of_mem (named k j)
+    refine ⟨l,j,?_⟩
+    simp only [List.getElem?_eq_getElem t,List.getElem_idxOf t]
+    exact b
+  · rintro ⟨g,m⟩
+    exact ⟨_,m⟩
+
+theorem indices_in_range {s : CNF V} {c : Clause Nat} {l : Nat × Bool}
+    (i : c ∈ indexed s) (m : l ∈ c) : l.1 < (names s).length := by
+  obtain ⟨c',j,rfl⟩ := List.mem_map.mp i
+  obtain ⟨p,k,rfl⟩ := List.mem_map.mp m
+  exact List.idxOf_lt_length_of_mem (named j k)
+
+end
+
+/-- A single source problem for all input sorts and all witness sorts. -/
+theorem cnf_complete : Complete NP (@Satisfies Nat) := by
+  refine ⟨satisfies_np Nat,?_⟩
+  intro X d L h
+  obtain ⟨V,v,i⟩ := h.toCNF
+  classical
+  exact i.trans ⟨indexed,indexedP,indexed_iff⟩
+
+end Ticket.Complexity
+
+/- Ticket/Verifier.lean -/
+
+/-! An operational upper bound. A finite Boolean word suffices even when
+the logical presentation quantifies over a relation on an infinite sort. -/
+namespace Ticket.Complexity
+
+abbrev CertificateWord := List Bool
+
+def lookup (w : CertificateWord) (i : Nat) : Bool := (w[i]?).getD false
+
+def misses (w : CertificateWord) (c : Clause Nat) :=
+  decide ((c.filter (fun l => decide (lookup w l.1 = l.2))).length = 0)
+
+def verifyWord (x : CNF Nat × CertificateWord) :=
+  decide (((indexed x.1).filter (misses x.2)).length = 0)
+
+theorem verifierP : P verifyWord := by
+  unfold verifyWord misses lookup
+  apply P.eq _ P.lit
+  apply P.len
+  apply P.filter (indexedP.comp P.input.fst)
+  apply P.eq _ P.lit
+  apply P.len
+  apply P.filter P.input.snd
+  exact P.eq (P.atD P.input.fst.fst.snd P.input.snd.fst P.lit) P.input.snd.snd
+
+theorem verified (s : CNF Nat) (w : CertificateWord) :
+    verifyWord (s,w) = true ↔ Models (lookup w) (indexed s) := by
+  simp only [verifyWord,decide_eq_true_eq,List.length_eq_zero_iff,
+    List.filter_eq_nil_iff,misses,Models,Holds,
+    Classical.not_forall,exists_prop,Classical.not_not]
+
+theorem word_iff (s : CNF Nat) :
+    Satisfies s ↔ ∃ w : CertificateWord, w.length ≤ (names s).length ∧ verifyWord (s,w) = true := by
+  rw [indexed_iff s]
+  constructor
+  · rintro ⟨g,m⟩
+    let w := (List.range (names s).length).map g
+    refine ⟨w,by simp [w],(verified s w).mpr ?_⟩
+    intro c h
+    obtain ⟨l,j,b⟩ := m c h
+    have i := indices_in_range h j
+    have r : l.1 < w.length := by simpa [w] using i
+    exact ⟨l,j,by rw [lookup,List.getElem?_eq_getElem r]; simpa [w] using b⟩
+  · rintro ⟨w,_,v⟩
+    exact ⟨_,(verified s w).mp v⟩
+
+theorem word_weight (w : CertificateWord) : weight w = 2 * w.length := by
+  induction w with
+  | nil => simp
+  | cons x w ih => rw [wCons,wBool,ih,List.length_cons]; omega
+
+/-- The same program works on all inputs. Both bounds depend only on
+the input weight, even for rejected guesses within the length bound. -/
+def ShortVerifier {X : Type} [Data X] (L : X → Prop) :=
+  ∃ (f : X × CertificateWord → Bool) (v : Program f) (r t : Poly),
+    (∀ x, L x ↔ ∃ w : CertificateWord, w.length ≤ r.run (weight x) ∧ f (x,w) = true) ∧
+    ∀ x w, w.length ≤ r.run (weight x) → ticks v (x,w) ≤ t.run (weight x)
+
+theorem NP.short {X : Type} [Data X] {L : X → Prop} (h : NP L) : ShortVerifier L := by
+  obtain ⟨f,p,e⟩ := cnf_complete.2 X L h
+  obtain ⟨_,r,i⟩ := (namesP.len.comp p).bound
+  have v : P (fun x : X × CertificateWord => verifyWord (f x.1,x.2)) :=
+    verifierP.comp ((p.comp P.input.fst).pair P.input.snd)
+  obtain ⟨d,t,j⟩ := v.bound
+  refine ⟨_,d,r,.comp t (.add (.add .arg (.mul (.lit 2) r)) (.lit 1)),?_,?_⟩
+  · intro x
+    rw [e,word_iff]
+    constructor
+    · rintro ⟨w,b,a⟩
+      have l := i x
+      rw [wNat] at l
+      exact ⟨w,by omega,a⟩
+    · rintro ⟨w,_,a⟩
+      exact (word_iff _).mp ((indexed_iff _).mpr ⟨_,(verified _ w).mp a⟩)
+  · intro x w b
+    have k := Nat.le_trans (Nat.le_add_right _ _) (j (x,w))
+    apply Nat.le_trans k (t.mono _)
+    simp only [wPair,word_weight,Poly.run]
+    omega
+
+end Ticket.Complexity
+
+/- Ticket/SatDefs.lean -/
+
+/-! A finite set-cover presentation of the order-two hardness family.
+
+The environment is numbered newest first.  Its entries are positions, not
+types: two positions may have the same type but still remain distinct. -/
+namespace Ticket.Sat
+
+open Ticket
+open Ticket.Body
+
+abbrev Hit := Nat → Bool → List Nat
+
+def ValidHit (n k : Nat) (hit : Hit) : Prop :=
+  ∀ i, i < n → ∀ s, ∀ j ∈ hit i s, j < k
+
+def Satisfiable (n k : Nat) (hit : Hit) : Prop :=
+  ∃ assignment : Nat → Bool,
+    ∀ j, j < k → ∃ i, i < n ∧ j ∈ hit i (assignment i)
+
+def atomR : Nat := 0
+def atomD : Nat := 1
+def atomY : Nat := 2
+def atomZ : Nat := 3
+def atomS (i : Nat) : Nat := 4 + i
+def atomC (n j : Nat) : Nat := 4 + n + j
+def atomL (n k j : Nat) : Nat := 4 + n + k + j
+
+def rId (n k : Nat) : Nat := 3 * k + 4 + 2 * n
+def gId (n k : Nat) : Nat := 3 * k + 3 + 2 * n
+def fId (_n k i : Nat) (s : Bool) : Nat :=
+  3 * k + 3 + 2 * i + (if s then 1 else 0)
+def oId (_n k j : Nat) : Nat := 2 * k + 3 + j
+def dId (_n k j : Nat) : Nat := k + 3 + j
+def cId (_n _k j : Nat) : Nat := j + 1
+def y0Id (_n k : Nat) : Nat := k + 2
+def zId (_n k : Nat) : Nat := k + 1
+def y1Id (_n _k : Nat) : Nat := 0
+
+def env (n k : Nat) : List Nat := List.range (3 * k + 5 + 2 * n)
+
+def arrowList (xs : List Ty) (r : Ty) : Ty :=
+  xs.foldr (fun x y => x ⟶ y) r
+
+def rTy (n : Nat) : Ty :=
+  .atom atomD ⟶
+    arrowList ((List.range n).map (fun i => .atom (atomS i)))
+      (.atom atomY ⟶ .atom atomR)
+
+def gArgs (n : Nat) : List Ty :=
+  (List.range n).flatMap (fun i => [.atom (atomS i), .atom (atomS i)])
+
+def gTy (n : Nat) : Ty :=
+  arrowList (gArgs n) (.atom atomZ ⟶ .atom atomD)
+
+def fTy (n k : Nat) (hit : Hit) (i : Nat) (s : Bool) : Ty :=
+  arrowList ((hit i s).map (fun j => .atom (atomL n k j)))
+    (.atom atomY ⟶ .atom (atomS i))
+
+def oTy (n k j : Nat) : Ty :=
+  .atom (atomC n j) ⟶ .atom atomY ⟶ .atom (atomL n k j)
+
+def ty (n k : Nat) (hit : Hit) (x : Nat) : Ty :=
+  if x = y1Id n k then .atom atomY
+  else if x < k + 1 then .atom (atomC n (x - 1))
+  else if x = zId n k then .atom atomZ
+  else if x = y0Id n k then .atom atomY
+  else if x < 2 * k + 3 then .atom (atomC n (x - (k + 3)))
+  else if x < 3 * k + 3 then oTy n k (x - (2 * k + 3))
+  else if x < 3 * k + 3 + 2 * n then
+    fTy n k hit ((x - (3 * k + 3)) / 2) ((x - (3 * k + 3)) % 2 = 1)
+  else if x = gId n k then gTy n
+  else rTy n
+
+def result : Ty := .atom atomR
+
+theorem env_nodup (n k : Nat) : (env n k).Nodup := by
+  exact List.nodup_range
+
+theorem y1_mem (n k : Nat) : y1Id n k ∈ env n k := by
+  simp [env, y1Id]
+  omega
+
+theorem c_mem (n k j : Nat) (hj : j < k) : cId n k j ∈ env n k := by
+  simp only [cId, env, List.mem_range]
+  omega
+
+theorem z_mem (n k : Nat) : zId n k ∈ env n k := by
+  simp only [zId, env, List.mem_range]
+  omega
+
+theorem y0_mem (n k : Nat) : y0Id n k ∈ env n k := by
+  simp only [y0Id, env, List.mem_range]
+  omega
+
+theorem d_mem (n k j : Nat) (hj : j < k) : dId n k j ∈ env n k := by
+  simp only [dId, env, List.mem_range]
+  omega
+
+theorem o_mem (n k j : Nat) (hj : j < k) : oId n k j ∈ env n k := by
+  simp only [oId, env, List.mem_range]
+  omega
+
+theorem f_mem (n k i : Nat) (hi : i < n) (s : Bool) :
+    fId n k i s ∈ env n k := by
+  simp only [fId, env, List.mem_range]
+  cases s <;> simp <;> omega
+
+theorem g_mem (n k : Nat) : gId n k ∈ env n k := by
+  simp only [gId, env, List.mem_range]
+  omega
+
+theorem r_mem (n k : Nat) : rId n k ∈ env n k := by
+  simp only [rId, env, List.mem_range]
+  omega
+
+theorem ty_y1 (n k : Nat) : ty n k hit (y1Id n k) = .atom atomY := by
+  simp [ty, y1Id]
+
+theorem ty_c (n k : Nat) (hit : Hit) (j : Nat) (hj : j < k) :
+    ty n k hit (cId n k j) = .atom (atomC n j) := by
+  simp only [ty, cId, y1Id]
+  have h : j + 1 < k + 1 := by omega
+  simp [h]
+
+theorem ty_z (n k : Nat) (hit : Hit) :
+    ty n k hit (zId n k) = .atom atomZ := by
+  simp only [ty, zId, y1Id]
+  have h₁ : ¬(k + 1 = 0) := by omega
+  have h₂ : ¬(k + 1 < k + 1) := by omega
+  simp [h₂]
+
+theorem ty_y0 (n k : Nat) (hit : Hit) :
+    ty n k hit (y0Id n k) = .atom atomY := by
+  simp only [ty, y0Id, zId, y1Id]
+  have h₁ : ¬(k + 2 = 0) := by omega
+  have h₂ : ¬(k + 2 < k + 1) := by omega
+  simp [h₂]
+
+theorem ty_d (n k : Nat) (hit : Hit) (j : Nat) (hj : j < k) :
+    ty n k hit (dId n k j) = .atom (atomC n j) := by
+  simp only [ty, dId, y1Id, zId, y0Id]
+  have h₁ : ¬(k + 3 + j = 0) := by omega
+  have h₂ : ¬(k + 3 + j < k + 1) := by omega
+  have h₃ : ¬(k + 3 + j = k + 1) := by omega
+  have h₄ : ¬(k + 3 + j = k + 2) := by omega
+  have h₅ : k + 3 + j < 2 * k + 3 := by omega
+  simp [h₂, h₃, h₄, h₅]
+
+theorem ty_o (n k : Nat) (hit : Hit) (j : Nat) (hj : j < k) :
+    ty n k hit (oId n k j) = oTy n k j := by
+  simp only [ty, oId, y1Id, zId, y0Id]
+  have h₁ : ¬(2 * k + 3 + j = 0) := by omega
+  have h₂ : ¬(2 * k + 3 + j < k + 1) := by omega
+  have h₃ : ¬(2 * k + 3 + j = k + 1) := by omega
+  have h₄ : ¬(2 * k + 3 + j = k + 2) := by omega
+  have h₅ : ¬(2 * k + 3 + j < 2 * k + 3) := by omega
+  have h₆ : 2 * k + 3 + j < 3 * k + 3 := by omega
+  simp [h₂, h₃, h₄, h₅, h₆]
+
+theorem ty_f (n k : Nat) (hit : Hit) (i : Nat) (hi : i < n) (s : Bool) :
+    ty n k hit (fId n k i s) = fTy n k hit i s := by
+  simp only [ty, fId, y1Id, zId, y0Id]
+  have h₁ : ¬(3 * k + 3 + 2 * i + (if s then 1 else 0) = 0) := by
+    cases s <;> omega
+  have h₂ : ¬(3 * k + 3 + 2 * i + (if s then 1 else 0) < k + 1) := by
+    cases s <;> omega
+  have h₃ : ¬(3 * k + 3 + 2 * i + (if s then 1 else 0) = k + 1) := by
+    cases s <;> omega
+  have h₄ : ¬(3 * k + 3 + 2 * i + (if s then 1 else 0) = k + 2) := by
+    cases s <;> omega
+  have h₅ : ¬(3 * k + 3 + 2 * i + (if s then 1 else 0) < 2 * k + 3) := by
+    cases s <;> omega
+  have h₆ : ¬(3 * k + 3 + 2 * i + (if s then 1 else 0) < 3 * k + 3) := by
+    cases s <;> omega
+  have h₇ : 3 * k + 3 + 2 * i + (if s then 1 else 0) < 3 * k + 3 + 2 * n := by
+    cases s
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      omega
+    · simp only [↓reduceIte]
+      omega
+  have hd :
+      (3 * k + 3 + 2 * i + (if s then 1 else 0) - (3 * k + 3)) / 2 = i := by
+    cases s
+    · simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+      have hsub : 3 * k + 3 + 2 * i - (3 * k + 3) = 2 * i := by omega
+      rw [hsub]
+      omega
+    · simp only [↓reduceIte]
+      have hsub : 3 * k + 3 + 2 * i + 1 - (3 * k + 3) = 2 * i + 1 := by omega
+      rw [hsub]
+      omega
+  have hs :
+      ((3 * k + 3 + 2 * i + (if s then 1 else 0) - (3 * k + 3)) % 2 = 1) = (s = true) := by
+    cases s
+    · simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+      have hsub : 3 * k + 3 + 2 * i - (3 * k + 3) = 2 * i := by omega
+      rw [hsub]
+      simp
+    · simp only [↓reduceIte]
+      have hsub : 3 * k + 3 + 2 * i + 1 - (3 * k + 3) = 2 * i + 1 := by omega
+      rw [hsub]
+      simp
+  simp [h₂, h₃, h₄, h₅, h₆, h₇, hd, hs, fTy]
+
+theorem ty_g (n k : Nat) (hit : Hit) :
+    ty n k hit (gId n k) = gTy n := by
+  simp only [ty, gId, y1Id, zId, y0Id]
+  have h₁ : ¬(3 * k + 3 + 2 * n = 0) := by omega
+  have h₂ : ¬(3 * k + 3 + 2 * n < k + 1) := by omega
+  have h₃ : ¬(3 * k + 3 + 2 * n = k + 1) := by omega
+  have h₄ : ¬(3 * k + 3 + 2 * n = k + 2) := by omega
+  have h₅ : ¬(3 * k + 3 + 2 * n < 2 * k + 3) := by omega
+  have h₆ : ¬(3 * k + 3 + 2 * n < 3 * k + 3) := by omega
+  have h₇ : ¬(3 * k + 3 + 2 * n < 3 * k + 3 + 2 * n) := by omega
+  simp [h₂, h₃, h₄, h₅, h₆, h₇, gTy]
+
+theorem ty_r (n k : Nat) (hit : Hit) :
+    ty n k hit (rId n k) = rTy n := by
+  simp only [ty, rId, gId, y1Id, zId, y0Id]
+  have h₁ : ¬(3 * k + 4 + 2 * n = 0) := by omega
+  have h₂ : ¬(3 * k + 4 + 2 * n < k + 1) := by omega
+  have h₃ : ¬(3 * k + 4 + 2 * n = k + 1) := by omega
+  have h₄ : ¬(3 * k + 4 + 2 * n = k + 2) := by omega
+  have h₅ : ¬(3 * k + 4 + 2 * n < 2 * k + 3) := by omega
+  have h₆ : ¬(3 * k + 4 + 2 * n < 3 * k + 3) := by omega
+  have h₇ : ¬(3 * k + 4 + 2 * n < 3 * k + 3 + 2 * n) := by omega
+  have h₈ : ¬(3 * k + 4 + 2 * n = 3 * k + 3 + 2 * n) := by omega
+  simp [h₂, h₃, h₄, h₅, h₆, h₇, rTy]
+
+end Ticket.Sat
+
+/- Ticket/Sat.lean -/
+
+/-! Small structural lemmas used by the SAT reduction.  The environment is
+numbered newest first, and every entry has order at most one. -/
+namespace Ticket.Sat
+
+open Ticket
+open Ticket.Body
+
+theorem env_decomp {n k : Nat} {x : Nat} (hx : x ∈ env n k) :
+    x = y1Id n k ∨
+    (∃ j, j < k ∧ x = cId n k j) ∨
+    x = zId n k ∨
+    x = y0Id n k ∨
+    (∃ j, j < k ∧ x = dId n k j) ∨
+    (∃ j, j < k ∧ x = oId n k j) ∨
+    (∃ i, i < n ∧ ∃ s : Bool, x = fId n k i s) ∨
+    x = gId n k ∨
+    x = rId n k := by
+  have hxlt : x < 3 * k + 5 + 2 * n := by
+    simpa [env] using (List.mem_range.mp hx)
+  by_cases h0 : x = 0
+  · exact .inl (by simpa [y1Id] using h0)
+  by_cases h1 : x < k + 1
+  · right; left
+    refine ⟨x - 1, by omega, ?_⟩
+    dsimp [cId]
+    omega
+  by_cases h2 : x = k + 1
+  · exact .inr (.inr (.inl (by simpa [zId] using h2)))
+  by_cases h3 : x = k + 2
+  · exact .inr (.inr (.inr (.inl (by simpa [y0Id] using h3))))
+  by_cases h4 : x < 2 * k + 3
+  · right; right; right; right; left
+    refine ⟨x - (k + 3), by omega, ?_⟩
+    dsimp [dId]
+    omega
+  by_cases h5 : x < 3 * k + 3
+  · right; right; right; right; right; left
+    refine ⟨x - (2 * k + 3), by omega, ?_⟩
+    dsimp [oId]
+    omega
+  by_cases h6 : x < 3 * k + 3 + 2 * n
+  · right; right; right; right; right; right; left
+    let q := (x - (3 * k + 3)) / 2
+    let rem := (x - (3 * k + 3)) % 2
+    have hq : q < n := by
+      dsimp [q]
+      omega
+    have hrem : rem < 2 := by
+      dsimp [rem]
+      exact Nat.mod_lt _ (by omega)
+    have hdecomp : x - (3 * k + 3) = 2 * q + rem := by
+      dsimp [q, rem]
+      omega
+    by_cases hr : rem = 0
+    · refine ⟨q, hq, false, ?_⟩
+      dsimp [fId]
+      omega
+    · have hr1 : rem = 1 := by omega
+      refine ⟨q, hq, true, ?_⟩
+      dsimp [fId]
+      omega
+  by_cases h7 : x = 3 * k + 3 + 2 * n
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (by simpa [gId] using h7))))))))
+  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (by simpa [rId] using (by omega)))))))))
+
+theorem arrowList_order_le_one {xs : List Ty} {r : Ty}
+    (hx : ∀ x ∈ xs, x.order = 0) (hr : r.order ≤ 1) :
+    (arrowList xs r).order ≤ 1 := by
+  induction xs generalizing r with
+  | nil => simpa [arrowList] using hr
+  | cons x xs ih =>
+    rw [arrowList, List.foldr]
+    rw [Ty.order]
+    have hx0 : x.order = 0 := hx x List.mem_cons_self
+    rw [hx0]
+    simp only [Nat.zero_add]
+    have hx1 : 0 + 1 ≤ 1 := by omega
+    have ht := ih (fun y hy => hx y (List.mem_cons_of_mem x hy)) hr
+    exact Nat.max_le.mpr ⟨hx1, ht⟩
+
+theorem all_order_le_one {n k : Nat} (hit : Hit) {x : Nat}
+    (hx : x ∈ env n k) : (ty n k hit x).order ≤ 1 := by
+  rcases env_decomp hx with h0 | ⟨j, hj, hjx⟩ | h2 | h3 | ⟨j, hj, hjx⟩ |
+      ⟨j, hj, hjx⟩ | ⟨i, hi, s, hix⟩ | h7 | h8
+  · rw [h0, ty_y1]
+    simp [Ty.order]
+  · rw [hjx, ty_c n k hit j hj]
+    simp [Ty.order]
+  · rw [h2, ty_z]
+    simp [Ty.order]
+  · rw [h3, ty_y0]
+    simp [Ty.order]
+  · rw [hjx, ty_d n k hit j hj]
+    simp [Ty.order]
+  · rw [hjx, ty_o n k hit j hj]
+    simp [oTy, Ty.order]
+  · rw [hix, ty_f n k hit i hi s]
+    apply arrowList_order_le_one
+    · intro a ha
+      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
+      rfl
+    · simp [Ty.order]
+  · rw [h7, ty_g]
+    apply arrowList_order_le_one
+    · intro a ha
+      obtain ⟨i, hi, ha⟩ := List.mem_flatMap.mp ha
+      have ha' : a = .atom (atomS i) := by simpa using ha
+      rw [ha']
+      rfl
+    · simp [Ty.order]
+  · rw [h8, ty_r]
+    unfold rTy
+    rw [Ty.order]
+    have hfirst : (Ty.atom atomD).order + 1 ≤ 1 := by simp [Ty.order]
+    have htail :
+        (arrowList ((List.range n).map (fun i => .atom (atomS i)))
+          (.atom atomY ⟶ .atom atomR)).order ≤ 1 := by
+      apply arrowList_order_le_one
+      · intro a ha
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
+        rfl
+      · simp [Ty.order]
+    exact Nat.max_le.mpr ⟨hfirst, htail⟩
+
+end Ticket.Sat
+
+/- Ticket/Realize.lean -/
+
+/-! Build a body from an assignment. A supply records a lower bound
+on the indices of occurrences and a set of positions certainly used. -/
+namespace Ticket.Sat
+open Ticket.Body
+
+def Supply (n k : Nat) (hit : Hit) (a : Ty) (m : Nat) (A : Nat → Prop) :=
+  ∃ w, Use (env n k) (ty n k hit) a w ∧
+    (∀ x ∈ w, m ≤ (env n k).idxOf x) ∧ ∀ x, A x → x ∈ w
+
+variable {n k m t : Nat} {hit : Hit} {a b : Ty} {A B : Nat → Prop}
+
+theorem env_index {x : Nat} (i : x ∈ env n k) : (env n k).idxOf x = x := by
+  have l := List.idxOf_lt_length_of_mem i
+  simpa only [env,List.getElem_range] using List.getElem_idxOf l
+
+theorem Supply.var {x : Nat} (i : x ∈ env n k) (e : ty n k hit x = a) (l : m ≤ x) :
+    Supply n k hit a m (fun y => y = x) := by
+  subst a
+  refine ⟨[x],.var i,?_,by simp⟩
+  intro y j
+  obtain rfl := List.mem_singleton.mp j
+  rwa [env_index i]
+
+theorem Supply.weaken (s : Supply n k hit a m A) (l : t ≤ m) (i : ∀ x, B x → A x) :
+    Supply n k hit a t B := by
+  obtain ⟨w,h,j,c⟩ := s
+  exact ⟨w,h,fun x b => Nat.le_trans l (j x b),fun x b => c x (i x b)⟩
+
+theorem Supply.app (f : Supply n k hit (a ⟶ b) m A) (g : Supply n k hit a m B)
+    (e : m ∈ env n k) (u : B m) :
+    Supply n k hit b m (fun x => A x ∨ B x) := by
+  obtain ⟨l,p,i,c⟩ := f
+  obtain ⟨r,q,j,d⟩ := g
+  refine ⟨l ++ r,.app p q ?_,?_,fun x b => List.mem_append.mpr (b.imp (c x) (d x))⟩
+  · exact fun x b => ⟨m,d _ u,by rw [env_index e]; exact i x b⟩
+  · exact fun x b => (List.mem_append.mp b).elim (i x) (j x)
+
+theorem Supply.many {I : Type} {xs : List I} {arg : I → Ty} {C : I → Nat → Prop}
+    (f : Supply n k hit (arrowList (xs.map arg) b) m A)
+    (g : ∀ i ∈ xs, Supply n k hit (arg i) m (C i))
+    (e : m ∈ env n k) (u : ∀ i ∈ xs, C i m) :
+    Supply n k hit b m (fun x => A x ∨ ∃ i ∈ xs, C i x) := by
+  induction xs generalizing A with
+  | nil => simpa [arrowList] using f
+  | cons i xs ih =>
+    have p := Supply.app (a := arg i) (b := arrowList (xs.map arg) b) f
+      (g i (.head _)) e (u i (.head _))
+    have q := ih p (fun j h => g j (.tail _ h)) (fun j h => u j (.tail _ h))
+    apply q.weaken (Nat.le_refl _)
+    rintro x (h|⟨j,v,h⟩)
+    · exact .inl (.inl h)
+    · rcases List.mem_cons.mp v with rfl|v
+      · exact .inl (.inr h)
+      · exact .inr ⟨j,v,h⟩
+
+def SignUses (n k : Nat) (hit : Hit) (y : Nat) (c : Nat → Nat) (i : Nat) (s : Bool)
+    (x : Nat) :=
+  x = fId n k i s ∨ x = y ∨ ∃ j ∈ hit i s, x = oId n k j ∨ x = c j
+
+theorem fill_sign {i y : Nat} {s : Bool} {c : Nat → Nat}
+    (valid : ValidHit n k hit) (hi : i < n)
+    (ym : y ∈ env n k) (yt : ty n k hit y = .atom atomY) (yl : y ≤ k + 2)
+    (ct : ∀ j, j < k → c j ∈ env n k ∧ ty n k hit (c j) = .atom (atomC n j) ∧
+      y ≤ c j ∧ c j ≤ oId n k j) :
+    Supply n k hit (.atom (atomS i)) y (SignUses n k hit y c i s) := by
+  let L j x := x = oId n k j ∨ x = c j ∨ x = y
+  have item (j : Nat) (m : j ∈ hit i s) :
+      Supply n k hit (.atom (atomL n k j)) y (L j) := by
+    have h := valid i hi s j m
+    obtain ⟨cm,cj,yc,co⟩ := ct j h
+    have t := Supply.var (m := c j) (o_mem n k j h) (ty_o n k hit j h) co
+    have p := t.app (Supply.var cm cj (Nat.le_refl _)) cm rfl
+    have u := p.weaken yc (fun _ z => z)
+    have v := u.app (Supply.var ym yt (Nat.le_refl _)) ym rfl
+    exact v.weaken (Nat.le_refl _) (fun _ b => or_assoc.mpr b)
+  have hd := Supply.var (m := y) (f_mem n k i hi s) (ty_f n k hit i hi s)
+    (by unfold fId; omega)
+  have p := Supply.many (xs := hit i s) (arg := fun j => .atom (atomL n k j))
+    (C := L) (b := .atom atomY ⟶ .atom (atomS i)) hd item ym (fun _ _ => .inr (.inr rfl))
+  apply (p.app (Supply.var ym yt (Nat.le_refl _)) ym rfl).weaken (Nat.le_refl _)
+  rintro x (h|h|⟨j,b,h⟩)
+  · exact .inl (.inl h)
+  · exact .inr h
+  · exact .inl (.inr ⟨j,b,h.imp_right Or.inl⟩)
+
+end Ticket.Sat
+
+/- Ticket/Assignment.lean -/
+
+/-! Fill both signs in the auxiliary group and the selected sign in
+each principal slot. A spare variable is enough for the empty CNF. -/
+namespace Ticket.Sat
+
+variable {n k : Nat} {hit : Hit}
+
+def bothSigns (n : Nat) :=
+  (List.range n).flatMap (fun i => [(i,false),(i,true)])
+
+theorem signs_iff (i : Nat) (s : Bool) : (i,s) ∈ bothSigns n ↔ i < n := by
+  cases s <;> simp [bothSigns]
+
+theorem signs_args (n : Nat) :
+    (bothSigns n).map (fun p => Ty.atom (atomS p.1)) = gArgs n := by
+  simp [bothSigns,gArgs,List.map_flatMap]
+
+def AuxUse (n k : Nat) (hit : Hit) (x : Nat) :=
+  (x = gId n k ∨ ∃ p ∈ bothSigns n,
+    SignUses n k hit (y0Id n k) (dId n k) p.1 p.2 x) ∨ x = zId n k
+
+theorem auxiliary (valid : ValidHit n k hit) :
+    Supply n k hit (.atom atomD) (zId n k) (AuxUse n k hit) := by
+  let S := fun p : Nat × Bool => SignUses n k hit (y0Id n k) (dId n k) p.1 p.2
+  have arg (p : Nat × Bool) (i : p ∈ bothSigns n) :
+      Supply n k hit (.atom (atomS p.1)) (y0Id n k) (S p) := by
+    apply fill_sign valid ((signs_iff p.1 p.2).mp i)
+      (y0_mem n k) (ty_y0 n k hit) (Nat.le_refl _)
+    intro j h
+    exact ⟨d_mem n k j h,ty_d n k hit j h,
+      by unfold y0Id dId; omega,by unfold dId oId; omega⟩
+  have hd := Supply.var (m := y0Id n k) (g_mem n k) (ty_g n k hit)
+    (by unfold gId y0Id; omega)
+  unfold gTy at hd
+  rw [← signs_args] at hd
+  have p := Supply.many (C := S) hd arg (y0_mem n k) (fun _ _ => .inr (.inl rfl))
+  have u := p.weaken (t := zId n k) (by unfold y0Id zId; omega) (fun _ h => h)
+  exact u.app (Supply.var (z_mem n k) (ty_z n k hit) (Nat.le_refl _)) (z_mem n k) rfl
+
+theorem construct (pos : 0 < n) (valid : ValidHit n k hit) (sat : Satisfiable n k hit) :
+    Ticket.Body.Covers (env n k) (ty n k hit) result := by
+  obtain ⟨g,m⟩ := sat
+  let S := fun i => SignUses n k hit (y1Id n k) (cId n k) i (g i)
+  have arg (i : Nat) (b : i ∈ List.range n) :
+      Supply n k hit (.atom (atomS i)) (y1Id n k) (S i) := by
+    apply fill_sign valid (List.mem_range.mp b) (y1_mem n k) (ty_y1 n k) (Nat.zero_le _)
+    intro j h
+    exact ⟨c_mem n k j h,ty_c n k hit j h,Nat.zero_le _,by unfold cId oId; omega⟩
+  have hd := Supply.var (m := zId n k) (r_mem n k) (ty_r n k hit)
+    (by unfold rId zId; omega)
+  have f := hd.app (auxiliary valid) (z_mem n k) (.inr rfl)
+  have p := f.weaken (t := y1Id n k) (Nat.zero_le _) (fun _ h => h)
+  have q := Supply.many (C := S) p arg (y1_mem n k) (fun _ _ => .inr (.inl rfl))
+  obtain ⟨w,b,_,c⟩ := q.app (Supply.var (y1_mem n k) (ty_y1 n k) (Nat.le_refl _))
+    (y1_mem n k) rfl
+  refine ⟨w,b,?_⟩
+  intro x e
+  apply c
+  rcases env_decomp e with rfl|⟨j,h,rfl⟩|rfl|rfl|⟨j,h,rfl⟩|⟨j,h,rfl⟩|⟨i,h,s,rfl⟩|rfl|rfl
+  · exact .inr rfl
+  · obtain ⟨i,t,l⟩ := m j h
+    exact .inl (.inr ⟨i,List.mem_range.mpr t,.inr (.inr ⟨j,l,.inr rfl⟩)⟩)
+  · exact .inl (.inl (.inr (.inr rfl)))
+  · exact .inl (.inl (.inr (.inl (.inr ⟨(0,false),(signs_iff _ _).mpr pos,.inr (.inl rfl)⟩))))
+  · obtain ⟨i,t,l⟩ := m j h
+    exact .inl (.inl (.inr (.inl (.inr ⟨(i,g i),(signs_iff _ _).mpr t,
+      .inr (.inr ⟨j,l,.inr rfl⟩)⟩))))
+  · obtain ⟨i,t,l⟩ := m j h
+    exact .inl (.inl (.inr (.inl (.inr ⟨(i,g i),(signs_iff _ _).mpr t,
+      .inr (.inr ⟨j,l,.inl rfl⟩)⟩))))
+  · exact .inl (.inl (.inr (.inl (.inr ⟨(i,s),(signs_iff _ _).mpr h,.inl rfl⟩))))
+  · exact .inl (.inl (.inr (.inl (.inl rfl))))
+  · exact .inl (.inl (.inl rfl))
+
+end Ticket.Sat
+
+/- Ticket/Interpret.lean -/
+
+/-! A compositional proof of the hard direction. Interpret an atom as a
+condition on occurrences of the newer clause positions. At an arrow require
+preservation of the condition on every admissible application. -/
+namespace Ticket.Sat.Interpret
+open Ticket.Body
+
+def Tracks (n k : Nat) (w : List Nat) (P : Nat → Prop) :=
+  ∀ j, j < k → cId n k j ∈ w → P j
+
+def Meaning (n k : Nat) (h : Hit) (p : Nat) (w : List Nat) : Prop :=
+  if p = atomR then ∃ g : Nat → Bool, Tracks n k w (fun j => ∃ i, i < n ∧ j ∈ h i (g i))
+  else if p = atomD ∨ p = atomY then Tracks n k w (fun _ => False)
+  else if p = atomZ then w = [zId n k]
+  else if p < 4+n then ∃ s, Tracks n k w (fun j => j ∈ h (p-4) s)
+  else Tracks n k w (fun j => j = if p < 4+n+k then p-(4+n) else p-(4+n+k))
+
+def Sem (n k : Nat) (h : Hit) : Ty → List Nat → Prop
+  | .atom p, w => Meaning n k h p w
+  | .arr a b, w => ∀ v, Sem n k h a v → Fits (env n k) w v → Sem n k h b (w ++ v)
+
+variable {n k : Nat} {h : Hit} {w v : List Nat} {i j : Nat} {P : Nat → Prop}
+
+theorem sign (b : i < n) : Sem n k h (.atom (atomS i)) w ↔
+    ∃ s, Tracks n k w (fun j => j ∈ h i s) := by
+  simp [Sem,Meaning,atomS,atomR,atomD,atomY,atomZ,b]
+  rw [if_neg (by omega),if_neg (by omega)]
+
+theorem clause (b : j < k) : Sem n k h (.atom (atomC n j)) w ↔
+    Tracks n k w (fun l => l = j) := by
+  have a : ¬ 4+n+j < 4+n := by omega
+  simp [Sem,Meaning,atomC,atomR,atomD,atomY,atomZ,a,b]
+  rw [if_neg (by omega),if_neg (by omega)]
+
+theorem link : Sem n k h (.atom (atomL n k j)) w ↔ Tracks n k w (fun l => l = j) := by
+  have a : ¬ 4+n+k+j < 4+n := by omega
+  simp [Sem,Meaning,atomL,atomR,atomD,atomY,atomZ,a,show ¬4+n+k+j < 4+n+k by omega]
+  rw [if_neg (by omega),if_neg (by omega)]
+
+theorem Tracks.add (s : Tracks n k w P) (t : Tracks n k v P) : Tracks n k (w ++ v) P :=
+  fun j b m => (List.mem_append.mp m).elim (s j b) (t j b)
+
+theorem Tracks.skip (s : Tracks n k w P) (t : Tracks n k v (fun _ => False)) :
+    Tracks n k (w ++ v) P := s.add (fun j b m => (t j b m).elim)
+
+theorem clean {x : Nat} (l : x = 0 ∨ k < x) : Tracks n k [x] P := by
+  intro j b a
+  simp only [List.mem_singleton,cId] at a
+  omega
+
+theorem g_sem (xs : List Ty) (w : List Nat) :
+    Sem n k h (arrowList xs (.atom atomZ ⟶ .atom atomD)) w := by
+  induction xs generalizing w with
+  | cons a xs ih =>
+    change Sem _ _ _ (a ⟶ arrowList xs _) w
+    rw [Sem]
+    exact fun v _ _ => ih _
+  | nil =>
+    change Sem _ _ _ (.atom atomZ ⟶ .atom atomD) w
+    rw [Sem]
+    intro v t u
+    change v = [zId n k] at t
+    subst v
+    change Tracks n k (w ++ [zId n k]) (fun _ => False)
+    refine Tracks.add ?_ (clean (.inr (by unfold zId; omega)))
+    intro j b i
+    obtain ⟨y,m,l⟩ := u _ i
+    obtain rfl := List.mem_singleton.mp m
+    rw [env_index (z_mem n k),env_index (c_mem n k j b)] at l
+    unfold cId zId at l
+    omega
+
+theorem f_sem (b : i < n) (s : Bool) (xs : List Nat) (sub : xs ⊆ h i s)
+    (t : Tracks n k w (fun j => j ∈ h i s)) :
+    Sem n k h (arrowList (xs.map (fun j => .atom (atomL n k j)))
+      (.atom atomY ⟶ .atom (atomS i))) w := by
+  induction xs generalizing w with
+  | nil =>
+    change Sem _ _ _ (.atom atomY ⟶ .atom (atomS i)) w
+    rw [Sem]
+    intro v u _
+    exact (sign b).mpr ⟨s,t.skip u⟩
+  | cons j xs ih =>
+    simp only [List.map_cons,arrowList,List.foldr_cons,Sem]
+    intro v u _
+    apply ih (fun _ m => sub (.tail _ m))
+    apply t.add
+    intro l k' m
+    rw [(link.mp u) l k' m]
+    exact sub (.head _)
+
+theorem r_sem (xs : List Nat) (b : ∀ i ∈ xs, i < n) (d : xs.Nodup) (g : Nat → Bool)
+    (t : Tracks n k w (fun j => ∃ i, i < n ∧ i ∉ xs ∧ j ∈ h i (g i))) :
+    Sem n k h (arrowList (xs.map (fun i => .atom (atomS i)))
+      (.atom atomY ⟶ .atom atomR)) w := by
+  induction xs generalizing w g with
+  | nil =>
+    change Sem _ _ _ (.atom atomY ⟶ .atom atomR) w
+    rw [Sem]
+    intro v u _
+    refine ⟨g,?_⟩
+    intro j hj m
+    obtain ⟨i,hi,_,l⟩ := t.skip u j hj m
+    exact ⟨i,hi,l⟩
+  | cons i xs ih =>
+    simp only [List.map_cons,arrowList,List.foldr_cons,Sem]
+    intro v u _
+    have bi := b i (.head _)
+    obtain ⟨s,l⟩ := (sign bi).mp u
+    obtain ⟨ne,dd⟩ := List.nodup_cons.mp d
+    apply ih (fun j a => b j (.tail _ a)) dd (fun j => if j = i then s else g j)
+    apply Tracks.add
+    · intro j hj m
+      obtain ⟨r,br,er,a⟩ := t j hj m
+      simp only [List.mem_cons,not_or] at er
+      exact ⟨r,br,er.2,by simpa only [if_neg er.1] using a⟩
+    · exact fun j hj m => ⟨i,bi,ne,by simpa using l j hj m⟩
+
+theorem variables {x : Nat} (i : x ∈ env n k) : Sem n k h (ty n k h x) [x] := by
+  rcases env_decomp i with rfl|⟨j,b,rfl⟩|rfl|rfl|⟨j,b,rfl⟩|⟨j,b,rfl⟩|⟨l,b,s,rfl⟩|rfl|rfl
+  · rw [ty_y1]
+    change Tracks n k [y1Id n k] (fun _ => False)
+    exact clean (.inl rfl)
+  · rw [ty_c n k h j b,clause b]
+    intro t _ e
+    simpa [cId] using e
+  · rw [ty_z]
+    exact rfl
+  · rw [ty_y0]
+    change Tracks n k [y0Id n k] (fun _ => False)
+    exact clean (.inr (by unfold y0Id; omega))
+  · rw [ty_d n k h j b,clause b]
+    exact clean (.inr (by unfold dId; omega))
+  · rw [ty_o n k h j b,oTy,Sem]
+    intro v u _
+    rw [Sem]
+    intro t z _
+    rw [link]
+    exact ((clean (.inr (by unfold oId; omega))).add ((clause b).mp u)).skip z
+  · rw [ty_f n k h l b s]
+    exact f_sem b s _ (List.Subset.refl _) (clean (.inr (by unfold fId; omega)))
+  · rw [ty_g]
+    exact g_sem _ _
+  · rw [ty_r,rTy,Sem]
+    intro v t _
+    apply r_sem _ (fun _ a => List.mem_range.mp a) List.nodup_range (fun _ => false)
+    exact (clean (.inr (by unfold rId; omega))).skip t
+
+theorem evaluate {a : Ty} (p : Use (env n k) (ty n k h) a w) : Sem n k h a w := by
+  induction p with
+  | var i => exact variables i
+  | app _ _ e ih jh =>
+    rw [Sem] at ih
+    exact ih _ jh e
+
+theorem extract (p : Covers (env n k) (ty n k h) result) : Satisfiable n k h := by
+  obtain ⟨w,u,c⟩ := p
+  have s := evaluate u
+  change ∃ g : Nat → Bool, Tracks n k w (fun j => ∃ i, i < n ∧ j ∈ h i (g i)) at s
+  obtain ⟨g,v⟩ := s
+  exact ⟨g,fun j b => v _ b (c (c_mem n k j b))⟩
+
+end Ticket.Sat.Interpret
+
+/- Ticket/Incidence.lean -/
+
+/-! Boolean clauses as a signed incidence table. -/
+namespace Ticket.Complexity
+
+abbrev Instance := CNF Nat
+
+/-- A spare position keeps the auxiliary group nonempty even for the empty CNF. -/
+def vars (s : Instance) := (names s).length + 1
+def count (s : Instance) := (indexed s).length
+
+def hits (s : Instance) (i : Nat) (b : Bool) : List Nat :=
+  (List.range (count s)).filter fun j =>
+    let c := ((indexed s)[j]?).getD []
+    decide (c.idxOf (i,b) < c.length)
+
+theorem valid_hits (s : Instance) : Sat.ValidHit (vars s) (count s) (hits s) := by
+  intro i _ b j h
+  exact List.mem_range.mp (List.mem_filter.mp h).1
+
+theorem hit_iff {s : Instance} {j : Nat} (hj : j < count s) (i : Nat) (b : Bool) :
+    j ∈ hits s i b ↔ (i,b) ∈ (indexed s)[j] := by
+  simp [hits,hj,List.getElem?_eq_getElem hj,List.idxOf_lt_length_iff]
+
+theorem incidence (s : Instance) : Satisfies s ↔ Sat.Satisfiable (vars s) (count s) (hits s) := by
+  rw [indexed_iff s]
+  constructor
+  · rintro ⟨g,m⟩
+    refine ⟨g,?_⟩
+    intro j hj
+    have v := List.getElem_mem (l := indexed s) (n := j) hj
+    obtain ⟨⟨i,b⟩,h,e⟩ := m _ v
+    refine ⟨i,Nat.lt_succ_of_lt (indices_in_range v h),?_⟩
+    exact (hit_iff hj i (g i)).mpr (by change g i = b at e; rwa [e])
+  · rintro ⟨g,m⟩
+    refine ⟨g,?_⟩
+    intro c h
+    obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp h
+    obtain ⟨i,_,b⟩ := m j hj
+    exact ⟨_,(hit_iff (s := s) hj _ _).mp b,rfl⟩
+
+theorem varsP : P vars := P.add namesP.len (P.lit (y := 1))
+theorem countP : P count := indexedP.len
+
+theorem hitsP {X : Type} [Data X] {s : X → Instance} {i : X → Nat} {b : X → Bool}
+    (p : P s) (q : P i) (r : P b) : P (fun x => hits (s x) (i x) (b x)) := by
+  unfold hits
+  apply P.filter (countP.comp p).range
+  have t : P (fun z : X × Nat => ((indexed (s z.1))[z.2]?).getD []) :=
+    P.atD (indexedP.comp (p.comp P.input.fst)) P.input.snd P.lit
+  exact P.lt (P.index t ((q.pair r).comp P.input.fst)) t.len
+
+end Ticket.Complexity
+
+/- Ticket/Generator.lean -/
+
+/-! An actual list program for the ticket type. -/
+namespace Ticket.Complexity
+open Sat
+
+theorem P.succ {X : Type} [Data X] {f : X → Nat} (h : P f) : P (fun x => (f x).succ) :=
+  P.add h (P.lit (y := 1))
+
+macro "list_program" : tactic =>
+  `(tactic| repeat' with_reducible first
+    | assumption
+    | apply P.input
+    | apply P.lit
+    | apply P.fst
+    | apply P.snd
+    | apply P.comp countP
+    | apply P.comp varsP
+    | apply P.mode
+    | apply P.newest
+    | apply P.height
+    | apply P.label
+    | apply P.spine
+    | apply P.finalTy
+    | apply P.len
+    | apply P.order
+    | apply P.subs
+    | apply P.range
+    | apply P.number
+    | apply P.atom
+    | apply P.arr
+    | apply P.inl
+    | apply P.inr
+    | apply P.pair
+    | apply P.cons
+    | apply P.add
+    | apply P.succ
+    | apply P.sub
+    | apply P.mul
+    | apply P.half
+    | apply P.parity
+    | apply P.maximum
+    | apply P.le
+    | apply P.lt
+    | apply P.eq
+    | apply P.row
+    | apply P.arrows
+    | apply P.close
+    | apply P.branch
+    | apply P.mux
+    | apply P.map
+    | apply P.flat
+    | apply P.append
+    | apply hitsP
+    | apply P.index)
+
+def target (s : Instance) :=
+  close ((env (vars s) (count s)).map (ty (vars s) (count s) (hits s))) Sat.result
+
+theorem targetP : P target := by
+  unfold target env ty oTy fTy gTy rTy gArgs arrowList y1Id zId y0Id gId atomL atomS atomC
+  list_program
+
+end Ticket.Complexity
+
+/- Ticket/Formula.lean -/
+
+/-! The local verifier as a fixed bounded formula over guessed bits. -/
+namespace Ticket.Complexity
+open Certificate Boundary
+
+theorem cellsP : P cells := by
+  unfold cells budget keys limit heightLimit outer
+  list_program
+
+theorem scopeP : P outer := by unfold outer; list_program
+theorem limitP : P limit := by unfold limit heightLimit; list_program
+theorem threshP : P heightLimit := by unfold heightLimit; list_program
+
+theorem all_rows {a : Ty} {g : Guess} {R : Claim → Prop} :
+    (∀ q ∈ readBook a g, R q) ↔
+    ∀ c ∈ cells a, g (.inl c) = true → R (readRow a g c) := by
+  simp only [readBook,List.forall_mem_map,List.mem_filter,and_imp]
+
+theorem some_row {a : Ty} {g : Guess} {R : Claim → Prop} :
+    (∃ q ∈ readBook a g, R q) ↔
+    ∃ c ∈ cells a, g (.inl c) = true ∧ R (readRow a g c) := by
+  constructor
+  · rintro ⟨q,i,h⟩
+    obtain ⟨c,j,k,rfl⟩ := readBook_mem.mp i
+    exact ⟨c,j,k,h⟩
+  · rintro ⟨c,j,k,h⟩
+    exact ⟨_,readBook_mem.mpr ⟨c,j,k,rfl⟩,h⟩
+
+section
+variable {X V Y : Type} [Data X] [Data V] [Data Y]
+
+theorem FO.equal [DecidableEq Y] {a b : X → Y} (h : P a) (j : P b) :
+    FO V (fun x _ => a x = b x) := FO.test (h.eq j)
+
+theorem FO.le {a b : X → Nat} (h : P a) (j : P b) :
+    FO V (fun x _ => a x ≤ b x) := FO.test (h.le j)
+
+theorem FO.lt {a b : X → Nat} (h : P a) (j : P b) :
+    FO V (fun x _ => a x < b x) := FO.test (h.lt j)
+
+theorem FO.mem [DecidableEq Y] {a : X → Y} {xs : X → List Y} (h : P a) (j : P xs) :
+    FO V (fun x _ => a x ∈ xs x) := by
+  have k : FO V (fun x g => ∃ y ∈ xs x, (fun _ : V → Bool => y = a x) g) := by
+    apply FO.ex j
+    exact FO.equal P.input.snd (h.comp P.input.fst)
+  exact k.equiv fun _ _ => by simp
+
+end
+
+macro "bounded_formula" : tactic =>
+  `(tactic| (repeat' with_reducible first
+    | apply FO.all
+    | apply FO.ex
+    | apply FO.conj
+    | apply FO.disj
+    | apply FO.imp
+    | apply FO.bit
+    | apply FO.equal
+    | apply FO.mem
+    | apply FO.le
+    | apply FO.lt
+    | apply P.comp cellsP
+    | apply P.comp scopeP
+    | apply P.comp limitP
+    | apply P.comp threshP)
+    <;> list_program)
+
+set_option maxHeartbeats 1200000 in
+theorem acceptsFO {lo : Ty → Nat} (hl : P lo) :
+    FO Address (fun a g => Accepts a (lo a) (readBook a g)) := by
+  simp only [Accepts,Certificate.Step,all_rows,some_row,Certificate.Base,Certificate.Up,Certificate.Join,GoalRow,readRow,List.subset_def,
+    List.mem_filter,List.mem_append,List.mem_singleton,and_imp]
+  bounded_formula
+  all_goals exact hl.comp P.input.fst
+
+end Ticket.Complexity
+
+/- Ticket/Loop.lean -/
+
+/-! An order-preserving transfer at every order at least two.
+The reverse direction is simply modus ponens with I. -/
+namespace Ticket.Boundary
+
+def loop (a : Ty) := (result a ⟶ result a) ⟶ a
+
+theorem loop_order (a : Ty) : (loop a).order = max 2 a.order := by
+  rw [loop,Ty.order,Ty.order,result_atomic]
+  rfl
+
+private theorem last_merge (u : Ty) (z : Ctx) : Merge [u] z (z ++ [u]) := by
+  induction z with
+  | nil => exact .left .nil
+  | cons _ _ ih => exact .right ih
+
+private theorem wrap_first (u : Ty) {z : Ctx} (ne : z ≠ []) :
+    RMerge [u] z (z ++ [u]) := by
+  cases z with
+  | nil => contradiction
+  | cons _ _ => exact .right (last_merge _ _)
+
+private theorem wrap_more (u : Ty) (z : Ctx) :
+    RMerge [u] (z ++ [u]) (z ++ [u]) := by
+  cases z with
+  | nil => exact .both .nil
+  | cons x z =>
+    exact .right (Merge.absorb (List.singleton_sublist.mpr
+      (List.mem_append.mpr (.inr (.head _))))).swap
+
+theorem loop_unbounded {a : Ty} (p : Prov a) (n : Nat) :
+    ∃ t, Language id (loop a) t ∧ n < t.height := by
+  obtain ⟨t,h⟩ := (language_iff id a).mpr p
+  obtain ⟨s,g,_⟩ := open_outer h
+  rw [List.append_nil] at g
+  have ne : binders a ≠ [] := by
+    have f := g.normal
+    intro i
+    rw [i] at f
+    have k := result_atomic a
+    generalize result a = r at f k
+    cases r with
+    | arr => simp [Ty.order] at k
+    | atom =>
+      generalize s.nodes = m at f
+      cases f with
+      | neu v =>
+        obtain ⟨_,m,_⟩ := v.head rfl
+        cases m
+  have tall (m : Nat) : ∃ u, Builds id u false (binders (loop a)) (result (loop a)) ∧
+      m < u.height := by
+    simp only [loop,binders,result]
+    induction m with
+    | zero => exact ⟨_,.neu (.app .var g (wrap_first _ ne)),Shape.positive _⟩
+    | succ m ih =>
+      obtain ⟨u,j,b⟩ := ih
+      exact ⟨_,.neu (.app .var j (wrap_more _ _)),by simp only [Shape.height]; omega⟩
+  obtain ⟨u,j,b⟩ := tall n
+  obtain ⟨v,h,k⟩ := close_outer (a := loop a) (z := []) (by simpa using j)
+  exact ⟨_,h,by omega⟩
+
+theorem loop_iff (a : Ty) : Prov a ↔ ¬ Listed (Inhabitant (loop a)) := by
+  rw [projection_finite id]
+  constructor
+  · rintro p ⟨l,i⟩
+    obtain ⟨n,k⟩ := list_bound l Shape.height
+    obtain ⟨t,h,b⟩ := loop_unbounded p n
+    exact Nat.not_lt_of_ge (k t (i t h)) b
+  · intro u
+    have v : ∃ t, Language id (loop a) t := by
+      apply Classical.byContradiction
+      intro h
+      exact u ⟨[],fun t i => False.elim (h ⟨t,i⟩)⟩
+    exact Prov.mp ((language_iff id (loop a)).mp v) .i
+
+end Ticket.Boundary
+
+/- Ticket/Membership.lean -/
+
+/-! All three languages reject out-of-range types. -/
+namespace Ticket.Complexity
+open Certificate Boundary
+
+def LowProv (a : Ty) := a.order ≤ 2 ∧ Prov a
+def LowInfinite (a : Ty) := a.order ≤ 2 ∧ ¬ Listed (Inhabitant a)
+def LowFinite (a : Ty) := a.order ≤ 2 ∧ Listed (Inhabitant a)
+
+theorem lowFO : FO Address (fun a : Ty => fun _ => a.order ≤ 2) :=
+  FO.le P.input.order P.lit
+
+theorem prov_np : NP LowProv := by
+  refine ⟨Address,inferInstance,_,lowFO.conj (acceptsFO (lo := fun _ => 0) P.lit),?_⟩
+  intro a
+  by_cases l : a.order ≤ 2
+  · simp only [LowProv,l,true_and,relational l,(body_iff id l).1]
+  · simp [LowProv,l]
+
+theorem infinite_np : NP LowInfinite := by
+  refine ⟨Address,inferInstance,_,lowFO.conj (acceptsFO threshP),?_⟩
+  intro a
+  by_cases l : a.order ≤ 2
+  · simp only [LowInfinite,l,true_and,relational l,(body_iff id l).2,projection_finite id]
+  · simp [LowInfinite,l]
+
+theorem finite_conp : coNP LowFinite := by
+  refine ⟨Address,inferInstance,_,lowFO.neg.disj (acceptsFO threshP),?_⟩
+  intro a
+  by_cases l : a.order ≤ 2
+  · simp only [LowFinite,l,true_and,not_true,false_or,relational l,
+      (body_iff id l).2,projection_finite id]
+  · simp [LowFinite,l]
+
+theorem loopP : P loop := by unfold loop; list_program
+
+theorem transfer : Reduces LowProv LowInfinite := by
+  refine ⟨loop,loopP,?_⟩
+  intro a
+  simp only [LowProv,LowInfinite,← loop_iff,loop_order]
+  have : max 2 a.order ≤ 2 ↔ a.order ≤ 2 := by omega
+  rw [this]
+
+end Ticket.Complexity
+
+/- Ticket/Tableau.lean -/
+
+/-! A direct input to the SAT compiler from polynomially clocked
+nondeterministic Turing machines. One semi-infinite binary tape,
+moves left (saturating at zero), right or stationary. A word is written
+as 1 b₀ 1 b₁ ... 1 bₙ₋₁ followed by zeros. -/
+namespace Ticket.Complexity.TM
+
+abbrev Word := List Bool
+abbrev Move := Nat × Bool × Nat × Bool × Nat
+
+structure Machine where
+  start : Nat
+  accept : List Nat
+  moves : List Move
+
+structure Config where
+  state : Nat
+  pos : Nat
+  tape : Nat → Bool
+
+def input (w : Word) (i : Nat) :=
+  if i % 2 = 0 then decide (i/2 < w.length) else (w[i/2]?).getD false
+
+def init (M : Machine) (w : Word) : Config := ⟨M.start,0,input w⟩
+
+def next (i d : Nat) := if d = 0 then i-1 else if d = 1 then i+1 else i
+
+def perform (c : Config) (m : Move) : Config :=
+  ⟨m.2.2.1,next c.pos m.2.2.2.2,fun j => if j = c.pos then m.2.2.2.1 else c.tape j⟩
+
+def Step (M : Machine) (c d : Config) :=
+  ∃ m ∈ M.moves, c.state = m.1 ∧ c.tape c.pos = m.2.1 ∧ d = perform c m
+
+def Path (M : Machine) (w : Word) (l : Nat) (f : Nat → Config) :=
+  f 0 = init M w ∧ ∀ t, t < l → Step M (f t) (f (t+1))
+
+def Accept (M : Machine) (p : Poly) (w : Word) :=
+  ∃ l, l ≤ p.run w.length ∧ ∃ f, Path M w l f ∧ (f l).state ∈ M.accept
+
+def MachineNP (L : Word → Prop) := ∃ M p, ∀ w, L w ↔ Accept M p w
+
+def states (M : Machine) := M.start :: M.moves.map (fun m => m.2.2.1)
+
+abbrev Name := Sum (Nat × Nat × Nat) (Nat × Nat)
+abbrev Marking := Name → Bool
+
+def Local (M : Machine) (n : Nat) (g : Marking) (t : Nat) :=
+  ∀ q ∈ states M, ∀ i ∈ List.range (n+1), g (.inl (t,q,i)) = true →
+    ∃ m ∈ M.moves, q = m.1 ∧ g (.inr (t,i)) = m.2.1 ∧
+      g (.inl (t+1,m.2.2.1,next i m.2.2.2.2)) = true ∧
+      g (.inr (t+1,i)) = m.2.2.2.1 ∧
+      ∀ j ∈ List.range (n+1), ¬ j = i → g (.inr (t+1,j)) = g (.inr (t,j))
+
+def Table (M : Machine) (p : Poly) (w : Word) (g : Marking) :=
+  let n := p.run w.length
+  g (.inl (0,M.start,0)) = true ∧
+  (∀ i ∈ List.range (n+1), g (.inr (0,i)) = input w i) ∧
+  ∃ l ∈ List.range (n+1), (∀ t ∈ List.range l, Local M n g t) ∧
+    ∀ q ∈ states M, ∀ i ∈ List.range (n+1), g (.inl (l,q,i)) = true → q ∈ M.accept
+
+variable {M : Machine} {p : Poly} {w : Word} {n l : Nat} {g : Marking}
+
+def trace (f : Nat → Config) : Marking
+  | .inl (t,q,i) => decide ((f t).state = q ∧ (f t).pos = i)
+  | .inr (t,i) => (f t).tape i
+
+theorem table_of_accept (h : Accept M p w) : ∃ g, Table M p w g := by
+  obtain ⟨l,b,f,⟨e,r⟩,a⟩ := h
+  refine ⟨trace f,by simp [trace,e,init],fun i _ => by simp [trace,e,init],
+    l,List.mem_range.mpr (Nat.lt_succ_of_le b),?_,?_⟩
+  · intro t ht q _ i _ z
+    simp only [trace,decide_eq_true_eq] at z
+    obtain ⟨m,k,u,v,d⟩ := r t (List.mem_range.mp ht)
+    obtain ⟨rfl,rfl⟩ := z
+    refine ⟨m,k,u,v,by simp [trace,d,perform],by simp [trace,d,perform],?_⟩
+    intro j _ ne
+    simp [trace,d,perform,ne]
+  · intro q _ i _ z
+    simp only [trace,decide_eq_true_eq] at z
+    rw [← z.1]
+    exact a
+
+def Tracks (M : Machine) (n : Nat) (g : Marking) (t : Nat) (c : Config) :=
+  c.state ∈ states M ∧ c.pos ≤ t ∧ g (.inl (t,c.state,c.pos)) = true ∧
+  ∀ i ∈ List.range (n+1), g (.inr (t,i)) = c.tape i
+
+theorem advance {t : Nat} {c : Config} (b : t < n) (u : Local M n g t)
+    (e : Tracks M n g t c) : ∃ d, Step M c d ∧ Tracks M n g (t+1) d := by
+  obtain ⟨a,h,s,w⟩ := e
+  have i : c.pos ∈ List.range (n+1) := List.mem_range.mpr (by omega)
+  obtain ⟨m,k,x,y,z,v,r⟩ := u c.state a c.pos i s
+  refine ⟨perform c m,⟨m,k,x,(w _ i).symm.trans y,rfl⟩,
+    .tail _ (List.mem_map.mpr ⟨m,k,rfl⟩),?_,z,?_⟩
+  · simp only [perform,next]; split <;> (try split) <;> omega
+  · intro j ij
+    change _ = if j = c.pos then m.2.2.2.1 else c.tape j
+    split
+    · subst j; exact v
+    · exact (r j ij (by assumption)).trans (w j ij)
+
+/-- Extra marked states are harmless. Follow just one marked path. -/
+theorem follow (b : l ≤ n) (s : g (.inl (0,M.start,0)) = true)
+    (i : ∀ j ∈ List.range (n+1), g (.inr (0,j)) = input w j)
+    (r : ∀ t ∈ List.range l, Local M n g t) :
+    ∃ f, Path M w l f ∧ Tracks M n g l (f l) := by
+  induction l with
+  | zero => exact ⟨fun _ => init M w,⟨rfl,by simp⟩,.head _,Nat.le_refl _,s,i⟩
+  | succ l ih =>
+    obtain ⟨f,⟨e,a⟩,t⟩ := ih (by omega) (fun j u =>
+      r j (List.mem_range.mpr (Nat.lt_succ_of_lt (List.mem_range.mp u))))
+    obtain ⟨d,h,v⟩ := advance b (r l (List.mem_range.mpr (Nat.lt_succ_self _))) t
+    let f' := fun j => if j = l+1 then d else f j
+    refine ⟨f',⟨by simp [f',e],?_⟩,by simpa [f'] using v⟩
+    intro j hj
+    by_cases k : j = l
+    · subst j; simpa [f'] using h
+    · simpa [f',show j ≠ l+1 by omega,k] using a j (by omega)
+
+theorem table_iff (M : Machine) (p : Poly) (w : Word) :
+    Accept M p w ↔ ∃ g, Table M p w g := by
+  refine ⟨table_of_accept,?_⟩
+  rintro ⟨g,s,i,l,b,r,z⟩
+  have h := Nat.le_of_lt_succ (List.mem_range.mp b)
+  obtain ⟨f,d,a,t,y,_⟩ := follow h s i r
+  exact ⟨l,h,f,d,z _ a _ (List.mem_range.mpr (by omega)) y⟩
+
+end Ticket.Complexity.TM
+
+/- Ticket/Clocked.lean -/
+
+/-! Every polynomially clocked binary machine language belongs to the
+descriptive class. This direction supplies hardness for machine NP. -/
+namespace Ticket.Complexity.TM
+
+theorem clockP (p : Poly) : P p.run := by
+  induction p with
+  | arg => exact P.input
+  | lit _ => exact P.lit
+  | add _ _ i j => exact i.add j
+  | mul _ _ i j => exact i.mul j
+  | comp _ _ i j => exact i.comp j
+
+section
+variable {X V : Type} [Data X] [Data V] {a b : X → V} {d : X → Bool}
+
+theorem read_value (h : P a) (i : P d) : FO V (fun x g => g (a x) = d x) := by
+  have p := FO.bit h
+  have q := FO.pure (V := V) i
+  apply ((p.conj q).disj (p.neg.conj q.neg)).equiv
+  intro x g
+  cases g (a x) <;> cases d x <;> simp
+
+theorem same_value (h : P a) (i : P b) : FO V (fun x g => g (a x) = g (b x)) := by
+  have p := FO.bit h
+  have q := FO.bit i
+  apply ((p.conj q).disj (p.neg.conj q.neg)).equiv
+  intro x g
+  cases g (a x) <;> cases g (b x) <;> simp
+
+end
+
+set_option maxHeartbeats 1200000 in
+theorem tableFO (M : Machine) (p : Poly) : FO Name (Table M p) := by
+  unfold Table Local next input
+  repeat' with_reducible first
+    | apply FO.all
+    | apply FO.ex
+    | apply FO.conj
+    | apply FO.neg
+    | apply FO.imp
+    | apply FO.bit
+    | apply same_value
+    | apply read_value
+    | apply FO.equal
+    | apply FO.mem
+  all_goals list_program
+  all_goals first | apply P.comp (clockP p) | apply P.atD
+  all_goals list_program
+
+theorem machine_np {L : Word → Prop} (h : MachineNP L) : NP L := by
+  obtain ⟨M,p,e⟩ := h
+  exact ⟨Name,inferInstance,_,tableFO M p,fun w => (e w).trans (table_iff M p w)⟩
+
+end Ticket.Complexity.TM
+
+/- Ticket/Reductions.lean -/
+
+/-! The complete signed incidence reduction, with an explicit order bound. -/
+namespace Ticket.Complexity
+open Boundary
+
+theorem close_low {z : Ctx} {a : Ty} (l : a.order ≤ 2)
+    (h : ∀ x ∈ z, x.order ≤ 1) : (close z a).order ≤ 2 := by
+  induction z generalizing a with
+  | nil => exact l
+  | cons x z ih =>
+    have t := h x (.head _)
+    exact ih (a := x ⟶ a) (by rw [Ty.order]; omega) (fun y b => h _ (.tail _ b))
+
+theorem target_low (s : Instance) : (target s).order ≤ 2 := by
+  apply close_low (by simp [Sat.result,Ty.order])
+  intro a i
+  obtain ⟨x,m,rfl⟩ := List.mem_map.mp i
+  exact Sat.all_order_le_one _ m
+
+theorem target_body (s : Instance) :
+    Satisfies s ↔ Ticket.Body.Covers (Sat.env (vars s) (count s))
+      (Sat.ty (vars s) (count s) (hits s)) Sat.result :=
+  (incidence s).trans ⟨Sat.construct (Nat.succ_pos _) (valid_hits s),Sat.Interpret.extract⟩
+
+theorem machine_source {L : TM.Word → Prop} (h : TM.MachineNP L) :
+    Reduces L (@Satisfies Nat) :=
+  cnf_complete.2 _ _ (TM.machine_np h)
+
+theorem finite_verifiers :
+    ShortVerifier LowProv ∧ ShortVerifier LowInfinite ∧ ShortVerifier (fun a => ¬ LowFinite a) :=
+  ⟨prov_np.short,infinite_np.short,NP.short finite_conp⟩
+
+end Ticket.Complexity
+
+/- Ticket/Classification.lean -/
+
+/-! Order-two complexity. Statements use the descriptive class, uniform
+list-program reductions, and the original Hilbert and term predicates.
+The last theorem gives hardness directly for clocked machines. -/
+namespace Ticket.Complexity
+open Boundary
+
+theorem target_iff (s : Instance) : Satisfies s ↔ Prov (target s) := by
+  rw [target_body]
+  exact ⟨Ticket.Body.covers_prov (Sat.env_nodup _ _),
+    Ticket.Body.prov_covers (Sat.env_nodup _ _) (fun _ i => Sat.all_order_le_one _ i)⟩
+
+theorem loop_target (s : Instance) :
+    (loop (target s)).order ≤ 2 ∧
+    (Satisfies s ↔ ¬ Listed (Inhabitant (loop (target s)))) := by
+  have h := target_low s
+  exact ⟨by rw [loop_order]; omega,(target_iff s).trans (loop_iff _)⟩
+
+theorem prov_complete : Complete NP LowProv := by
+  refine ⟨prov_np,?_⟩
+  intro X d L h
+  apply (cnf_complete.2 X L h).trans
+  refine ⟨target,targetP,?_⟩
+  intro s
+  simp only [LowProv,target_low,true_and,target_iff]
+
+theorem infinite_complete : Complete NP LowInfinite := by
+  refine ⟨infinite_np,?_⟩
+  intro X d L h
+  exact (prov_complete.2 X L h).trans transfer
+
+theorem finite_complete : Complete coNP LowFinite := by
+  refine ⟨finite_conp,?_⟩
+  intro X d L h
+  obtain ⟨f,u,v⟩ := cnf_complete.2 X (fun x => ¬ L x) h
+  refine ⟨_,loopP.comp (targetP.comp u),?_⟩
+  intro x
+  obtain ⟨l,t⟩ := loop_target (f x)
+  simp only [LowFinite,l,true_and]
+  simpa only [Classical.not_not] using not_congr ((v x).trans t)
+
+theorem classification :
+    Complete NP LowProv ∧ Complete NP LowInfinite ∧ Complete coNP LowFinite :=
+  ⟨prov_complete,infinite_complete,finite_complete⟩
+
+theorem machine_hard {L : TM.Word → Prop} (h : TM.MachineNP L) :
+    Reduces L LowProv ∧ Reduces L LowInfinite ∧ Reduces (fun w => ¬ L w) LowFinite := by
+  have t := TM.machine_np h
+  refine ⟨prov_complete.2 _ _ t,infinite_complete.2 _ _ t,finite_complete.2 _ _ ?_⟩
+  simpa [coNP] using t
+
+end Ticket.Complexity
+
+/- Ticket/Blocks.lean -/
+
+/-! In a fixed finite family of contexts, let each position stand for a
+positive block of copies of its type. Reading from a leaf upwards, the
+relation "the later context contracts onto the earlier one" is almost full.
+Contraction preserves every proof node, not only existence of a proof. -/
+namespace Ticket
+
+theorem NF.squeeze {w v : Ctx} {a : Ty} {k : Bool} {n : Nat}
+    (p : NF k w a n) (e : Squeeze w v) : NF k v a n := by
+  induction p generalizing v with
+  | var =>
+    cases e with
+    | keep h => cases h; exact .var
+    | share h => cases h
+  | neu _ ih => exact .neu (ih e)
+  | lam _ ih => exact .lam (ih (.keep e))
+  | app _ _ m ih jh =>
+    obtain ⟨_,_,d,i,j⟩ := m.squeeze e
+    exact .app (ih i) (jh j) d
+
+namespace Blocks
+
+variable {a : Ty} {v w z : Ctx}
+
+theorem split (p : Squeeze w (a::v)) :
+    ∃ n t, w = List.replicate (n+1) a ++ t ∧ Squeeze t v := by
+  generalize e : a::v = u at p
+  induction p with
+  | nil => cases e
+  | keep h => cases e; exact ⟨0,_,rfl,h⟩
+  | share h ih =>
+    obtain ⟨n,t,f,g⟩ := ih e
+    cases e
+    subst_vars
+    exact ⟨n+1,t,by simp only [List.replicate_succ,List.cons_append],g⟩
+
+theorem extend {i j : Nat} (le : i ≤ j) (e : Squeeze w z) :
+    Squeeze (List.replicate (j+1) a ++ w) (List.replicate (i+1) a ++ z) := by
+  have diag (k : Nat) : Squeeze (List.replicate k a ++ w) (List.replicate k a ++ z) := by
+    induction k with
+    | zero => exact e
+    | succ k ih =>
+      simp only [List.replicate_succ,List.cons_append]
+      exact .keep ih
+  induction le with
+  | refl => exact diag _
+  | step l ih =>
+    simp only [List.replicate_succ,List.cons_append] at ih ⊢
+    exact .share ih
+
+theorem afNat : AF (fun m n : Nat => m ≤ n) := by
+  intro f
+  obtain ⟨i,_,b⟩ := AF.minimum (fun _ => True) f ⟨0,trivial⟩
+  exact ⟨i,i+1,Nat.lt_succ_self _,b _ trivial⟩
+
+abbrev Expansion (v : Ctx) := {w : Ctx // Squeeze w v}
+
+theorem fixed (v : Ctx) : AF (fun i j : Expansion v => Squeeze j.val i.val) := by
+  induction v with
+  | nil =>
+    have h (i : Expansion []) : i.val = [] := by
+      obtain ⟨_,e⟩ := i; cases e; rfl
+    intro f
+    exact ⟨0,1,by decide,by simp only [h]; exact .nil⟩
+  | cons a v ih =>
+    classical
+    have e (i : Expansion (a::v)) :
+        ∃ n : Nat, ∃ t : Expansion v, i.val = List.replicate (n+1) a ++ t.val := by
+      obtain ⟨n,t,r,h⟩ := split i.property
+      exact ⟨n,⟨t,h⟩,r⟩
+    let k := fun i => Classical.choose (e i)
+    let t := fun i => Classical.choose (Classical.choose_spec (e i))
+    have eq (i) : i.val = List.replicate (k i+1) a ++ (t i).val :=
+      Classical.choose_spec (Classical.choose_spec (e i))
+    apply AF.mono _ ((afNat.pull k).inter (ih.pull t))
+    intro i j h
+    rw [eq i,eq j]
+    exact extend h.1 h.2
+
+def Narrow (W : List Ctx) (q : Goal) := ∃ v ∈ W, Squeeze q.ctx v
+
+def Fits (p q : Goal) := tag p = tag q ∧ Squeeze q.ctx p.ctx
+
+theorem pair {W : List Ctx} {s : Ctx} (f : Nat → Goal)
+    (b : ∀ i, (f i).ty ∈ s) (h : ∀ i, Narrow W (f i)) :
+    ∃ i j, i < j ∧ Fits (f i) (f j) := by
+  classical
+  let v := fun i => Classical.choose (h i)
+  have e (i) : v i ∈ W ∧ Squeeze (f i).ctx (v i) := Classical.choose_spec (h i)
+  have tags := AF.equalOn (fun i => tag (f i)) (s.map (true, ·) ++ s.map (false, ·)) (by
+    intro i
+    unfold tag
+    cases (f i).k with
+    | true => exact List.mem_append.mpr (.inl (List.mem_map.mpr ⟨_,b i,rfl⟩))
+    | false => exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨_,b i,rfl⟩)))
+  have same := AF.equalOn v W (fun i => (e i).1)
+  obtain ⟨g,m,c⟩ := (tags.inter same).homogeneous id
+  have t (i) : Squeeze (f (g i)).ctx (v (g 0)) := by
+    cases i with
+    | zero => exact (e _).2
+    | succ i =>
+      rw [show v (g 0) = v (g (i+1)) from (c 0 (i+1) (Nat.succ_pos _)).2]
+      exact (e _).2
+  obtain ⟨i,j,l,u⟩ := fixed (v (g 0)) (fun i => ⟨_,t i⟩)
+  exact ⟨g i,g j,m.strictMono _ _ l,(c i j l).1,u⟩
+
+end Blocks
+end Ticket
+
+/- Ticket/Ascend.lean -/
+
+/-! Search upwards from a leaf. The bound depends only on the type
+alphabet and a finite set of permitted block patterns. -/
+namespace Ticket.Blocks
+variable {s : Ctx} {W : List Ctx} {h t : History} {q : Goal}
+
+def palette (s : Ctx) (d : Nat) := s.flatMap fun b =>
+  (words s d).flatMap fun z => [Goal.mk true z b, Goal.mk false z b]
+
+def offers (s : Ctx) (W : List Ctx) (h : History) :=
+  (palette s (2 ^ (h.length + 1))).filter fun q =>
+    W.any (squeezes q.ctx) &&
+    h.all (fun p => !((tag p == tag q) && squeezes q.ctx p.ctx))
+
+theorem offered : q ∈ offers s W h ↔ q ∈ palette s (2 ^ (h.length+1)) ∧
+    Narrow W q ∧ ∀ p ∈ h, ¬ Fits p q := by
+  simp only [offers,List.mem_filter,Bool.and_eq_true,List.any_eq_true,List.all_eq_true,
+    Bool.not_eq_true',← Bool.not_eq_true,beq_iff_eq,squeezes_iff,Narrow,Fits]
+
+theorem eligible (o : q.ok s) (b : q.ctx.length ≤ 2 ^ (h.length+1))
+    (w : Narrow W q) (ne : ∀ p ∈ h, ¬ Fits p q) : q ∈ offers s W h := by
+  refine offered.mpr ⟨?_,w,ne⟩
+  refine List.mem_flatMap.mpr ⟨_,o.2,List.mem_flatMap.mpr ⟨_,mem_words o.1 b,?_⟩⟩
+  obtain ⟨k,z,a⟩ := q
+  cases k <;> simp
+
+def Above (s : Ctx) (W : List Ctx) (t h : History) :=
+  ∃ q, t = q::h ∧ q ∈ offers s W h
+
+theorem ends (s : Ctx) (W : List Ctx) : WellFounded (Above s W) := by
+  classical
+  apply WellFounded.intro
+  intro h
+  apply Classical.byContradiction
+  intro bad
+  let B := {v : History // ¬ Acc (Above s W) v}
+  have step (x : B) : ∃ q, q ∈ offers s W x.val ∧ ¬ Acc (Above s W) (q::x.val) := by
+    apply Classical.byContradiction
+    intro hn
+    apply x.property
+    apply Acc.intro
+    rintro _ ⟨q,rfl,u⟩
+    exact Classical.byContradiction (fun a => hn ⟨q,u,a⟩)
+  let advance := fun x : B => (⟨Classical.choose (step x) :: x.val,
+    (Classical.choose_spec (step x)).2⟩ : B)
+  let seq : Nat → B := Nat.rec (motive := fun _ => B) ⟨h,bad⟩ (fun _ => advance)
+  let f := fun i => Classical.choose (step (seq i))
+  have e (i) := offered.mp (Classical.choose_spec (step (seq i))).1
+  have earlier (i j : Nat) (l : i < j) : f i ∈ (seq j).val := by
+    induction l with
+    | refl => exact List.mem_cons_self
+    | step _ ih => exact List.mem_cons_of_mem _ ih
+  have u (i) : (f i).ty ∈ s := by
+    obtain ⟨a,m,k⟩ := List.mem_flatMap.mp (e i).1
+    obtain ⟨z,_,t⟩ := List.mem_flatMap.mp k
+    rcases List.mem_cons.mp t with t|t
+    · change f i = _ at t; rw [t]; exact m
+    · have r : f i = _ := List.mem_singleton.mp t
+      rw [r]; exact m
+  obtain ⟨i,j,l,d⟩ := pair f u (fun i => (e i).2.1)
+  exact (e j).2.2 _ (earlier i j l) d
+
+def high : List Nat → Nat
+  | [] => 0
+  | x :: xs => max x (high xs)
+
+theorem high_ge {n : Nat} {xs : List Nat} (i : n ∈ xs) : n ≤ high xs := by
+  induction xs with
+  | nil => cases i
+  | cons x l ih =>
+    rw [high]
+    rcases List.mem_cons.mp i with rfl|i
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (ih i) (Nat.le_max_right _ _)
+
+def cap (s : Ctx) (W : List Ctx) (h : History) : Nat :=
+  max h.length (high ((offers s W h).attach.map fun x => cap s W (x.val :: h)))
+termination_by (ends s W).wrap h
+decreasing_by exact (show Above s W _ _ from ⟨_,rfl,x.property⟩)
+
+theorem cap_ge (s : Ctx) (W : List Ctx) (h : History) : h.length ≤ cap s W h := by
+  rw [cap]
+  exact Nat.le_max_left _ _
+
+theorem cap_mono (i : q ∈ offers s W h) : cap s W (q::h) ≤ cap s W h := by
+  conv => rhs; rw [cap]
+  apply Nat.le_trans _ (Nat.le_max_right _ _)
+  exact high_ge (List.mem_map.mpr ⟨⟨q,i⟩,List.mem_attach _ _,rfl⟩)
+
+end Ticket.Blocks
+
+/- Ticket/BinderTest.lean -/
+
+/-! A finite filter on binder histories. Read each path from the root,
+pushing the domain at a lambda. If it equals the top, one may instead
+leave that top unchanged. The saved stack must stay in the finite list W.
+The bottom-up state is the set of possible starting stacks. -/
+namespace Ticket.Blocks
+open Boundary
+
+def push (W us : List Ctx) (a : Ty) : List Ctx :=
+  W.filter fun v => decide (a::v ∈ us ∨ v.head? = some a ∧ v ∈ us)
+
+def both (ls rs : List Ctx) := ls.filter (fun v => decide (v ∈ rs))
+
+def stacks (W : List Ctx) : Shape Ty → List Ctx
+  | .var _ => W
+  | .neu _ t => stacks W t
+  | .lam a _ t => push W (stacks W t) a
+  | .app _ _ t u => both (stacks W t) (stacks W u)
+
+variable {W : List Ctx} {a b : Ty} {t u : Shape Ty} {v : Ctx} {m : Nat}
+
+theorem stacks_sub (W : List Ctx) (t : Shape Ty) : (stacks W t).Sublist W := by
+  induction t with
+  | var => exact .refl _
+  | neu _ _ ih => exact ih
+  | lam => exact List.filter_sublist
+  | app _ _ _ _ ih _ => exact List.filter_sublist.trans ih
+
+@[simp] theorem pass_lam : v ∈ stacks W (.lam a b t) ↔ v ∈ W ∧
+    (a::v ∈ stacks W t ∨ v.head? = some a ∧ v ∈ stacks W t) := by
+  simp only [stacks,push,List.mem_filter,decide_eq_true_eq]
+
+@[simp] theorem pass_app : v ∈ stacks W (.app a b t u) ↔
+    v ∈ stacks W t ∧ v ∈ stacks W u := by
+  simp only [stacks,both,List.mem_filter,decide_eq_true_eq]
+
+def Slice (W : List Ctx) (a : Ty) (t : Shape Ty) := Language id a t ∧ [] ∈ stacks W t
+
+def tester (W : List Ctx) (b : Nat) : Machine Ty (List Ctx × Nat) where
+  var _ := (W,min b 1)
+  neu _ x := (x.1,min b (x.2 + 1))
+  lam a _ x := (push W x.1 a,min b (x.2 + 1))
+  app _ _ x y := (both x.1 y.1,min b (x.2 + y.2 + 1))
+  final x := decide ([] ∈ x.1 ∧ x.2 = b)
+
+theorem tester_run (W : List Ctx) (b : Nat) (t : Shape Ty) :
+    (tester W b).run t = (stacks W t,min b t.nodes) := by
+  induction t <;> simp only [Machine.run,stacks,Shape.nodes, *] <;>
+    simp only [tester,Prod.mk.injEq,true_and] <;> omega
+
+def states (W : List Ctx) (b : Nat) :=
+  (sublists W).flatMap (fun l => (List.range (b+1)).map fun i => (l,i))
+
+def test (W : List Ctx) (b : Nat) := (tester W b).number (states W b) ([],0)
+
+theorem test_ok (W : List Ctx) (b : Nat) (t : Shape Ty) :
+    (test W b).final ((test W b).run t) = true ↔ [] ∈ stacks W t ∧ b ≤ t.nodes := by
+  have all (s : Shape Ty) : (tester W b).run s ∈ states W b := by
+    rw [tester_run]
+    exact List.mem_flatMap.mpr ⟨_,mem_sublists.mpr (stacks_sub _ _),List.mem_map.mpr
+      ⟨_,List.mem_range.mpr (Nat.lt_succ_of_le (Nat.min_le_left _ _)),rfl⟩⟩
+  change (tester W b).final (decode (states W b) ([],0) ((test W b).run t)) = true ↔ _
+  rw [test,Machine.number_run _ _ _ all,tester_run]
+  simp only [tester,decide_eq_true_eq]
+  apply and_congr_right
+  intro _
+  omega
+
+def exceeds (W : List Ctx) (a : Ty) (b : Nat) := (test W b).meets id a
+
+theorem exceeds_iff : exceeds W a m = true ↔ ∃ t, Slice W a t ∧ m ≤ t.nodes := by
+  simp only [exceeds,Machine.meets_iff,test_ok,Slice,and_assoc]
+
+def included (W : List Ctx) (a : Ty) := !((test W 0).complement.meets id a)
+
+theorem included_iff : included W a = true ↔ ∀ t, Language id a t → [] ∈ stacks W t := by
+  simp only [included,Bool.not_eq_true',Machine.inclusion_iff,test_ok,Nat.zero_le,and_true]
+
+end Ticket.Blocks
+
+/- Ticket/ChainBound.lean -/
+
+/-! The history of an extremal proof, read from a leaf to the root.
+The extra label is the index of the allowed ambient stack. -/
+namespace Ticket.Boundary
+
+theorem Builds.squeeze {t : Shape Ty} {k : Bool} {z w : Ctx} {a : Ty}
+    (p : Builds id t k z a) (e : Squeeze z w) : Builds id t k w a := by
+  induction p generalizing w with
+  | var =>
+    cases e with
+    | keep h => cases h; exact .var
+    | share h => cases h
+  | neu _ ih => exact .neu (ih e)
+  | lam _ ih => exact .lam (ih (.keep e))
+  | app _ _ m ih jh =>
+    obtain ⟨_,_,d,i,j⟩ := m.squeeze e
+    exact .app (ih i) (jh j) d
+
+end Ticket.Boundary
+namespace Ticket.Blocks
+open Boundary
+variable {W : List Ctx} {a b : Ty} {k : Bool} {s v w z : Ctx} {t : Shape Ty} {m n : Nat}
+
+theorem merge_length {l r : Ctx} (e : Merge l r z) :
+    z.length ≤ l.length + r.length := by
+  induction e <;> simp only [List.length_cons,List.length_nil] <;> omega
+
+theorem ctx_size (p : Builds id t k z a) : z.length ≤ t.nodes := by
+  induction p with
+  | var => exact Nat.le_refl _
+  | app _ _ e ih jh => have := merge_length e.merge; rw [Shape.nodes]; omega
+  | neu _ ih => rw [Shape.nodes]; omega
+  | lam _ ih => rw [Shape.nodes]; rw [List.length_cons] at ih; omega
+
+def code (W : List Ctx) (a : Ty) (v : Ctx) := a ⟶ .atom (W.idxOf v)
+def alphabet (s : Ctx) (W : List Ctx) := s ++ s.flatMap (fun a => W.map (code W a))
+
+theorem code_eq {u : Ctx} (j : v ∈ W) (l : u ∈ W)
+    (e : code W a v = code W b u) : a = b ∧ v = u := by
+  have d := Ty.arr.inj e
+  have i := List.idxOf_lt_length_of_mem j
+  have k := List.idxOf_lt_length_of_mem l
+  have p := congrArg (fun n => W[n]?) (Ty.atom.inj d.2)
+  exact ⟨d.1,by simpa only [List.getElem?_eq_getElem i,List.getElem?_eq_getElem k,
+    List.getElem_idxOf,Option.some.injEq] using p⟩
+
+def MaxAt (W : List Ctx) (v : Ctx) (k : Bool) (z : Ctx) (a : Ty) (n : Nat) :=
+  ∀ t, Builds id t k z a → v ∈ stacks W t → t.nodes ≤ n
+
+def Ceiling (W : List Ctx) (q : Goal) (n : Nat) :=
+  ∀ a v, q.ty = code W a v → MaxAt W v q.k q.ctx a n
+
+def Chain (s : Ctx) (W : List Ctx) (m : Nat) :=
+  ∃ h : History,
+    cap (alphabet s W) (W.flatMap sublists) h ≤ cap (alphabet s W) (W.flatMap sublists) [] ∧
+    m < 2 ^ h.length ∧ ∀ q ∈ h, Ceiling W q m
+
+theorem empty_chain (s : Ctx) (W : List Ctx) : Chain s W 0 :=
+  ⟨[],Nat.le_refl _,by decide,by simp⟩
+
+theorem narrow {q : Goal} (e : q.ctx.Sublist w) (d : Squeeze w v) (i : v ∈ W) :
+    Narrow (W.flatMap sublists) q := by
+  obtain ⟨x,y,r,_,u⟩ := (Merge.absorb e).squeeze d
+  exact ⟨y,List.mem_flatMap.mpr ⟨v,i,mem_sublists.mpr r.subR⟩,u⟩
+
+theorem extend_chain (p : Builds id t k z a) (f : v ∈ stacks W t)
+    (sub : z.Sublist w) (d : Squeeze w v) (ok : (Goal.mk k z a).ok s)
+    (big : MaxAt W v k z a t.nodes)
+    (l : m < t.nodes) (u : t.nodes ≤ 2*m+1) (i : Chain s W m) :
+    Chain s W t.nodes := by
+  obtain ⟨h,r,b,g⟩ := i
+  have n : t.nodes < 2 ^ (h.length+1) := by rw [Nat.pow_succ]; omega
+  let q := Goal.mk k z (code W a v)
+  have j : v ∈ W := (stacks_sub _ _).subset f
+  have o : q.ok (alphabet s W) := by
+    refine ⟨List.Subset.trans ok.1 (List.subset_append_left _ _),?_⟩
+    exact List.mem_append.mpr (.inr (List.mem_flatMap.mpr
+      ⟨a,ok.2,List.mem_map.mpr ⟨v,j,rfl⟩⟩))
+  have ne : ∀ y ∈ h, ¬ Fits y q := by
+    rintro y e ⟨eq,sq⟩
+    have ek : y.k = k := congrArg Prod.fst eq
+    have ea : y.ty = code W a v := congrArg Prod.snd eq
+    have c := g y e a v ea
+    rw [ek] at c
+    exact Nat.not_lt_of_ge (c t (p.squeeze sq) f) l
+  have hq := eligible o (h := h) (Nat.le_trans (ctx_size p) (Nat.le_of_lt n))
+    (narrow sub d j) ne
+  refine ⟨q::h,Nat.le_trans (cap_mono hq) r,n,?_⟩
+  intro y e b x eq u r w
+  rcases List.mem_cons.mp e with rfl|e
+  · obtain ⟨rfl,rfl⟩ := code_eq j ((stacks_sub _ _).subset w) eq
+    exact big u r w
+  · exact Nat.le_trans (g y e b x eq u r w) (Nat.le_of_lt l)
+
+end Ticket.Blocks
+
+/- Ticket/Largest.lean -/
+
+/-! In a largest permitted proof every child is largest at its own
+starting stack. Follow the child with more nodes at a binary rule. -/
+namespace Ticket.Blocks
+open Boundary
+variable {W : List Ctx} {a b : Ty} {k : Bool} {s v w z : Ctx} {t : Shape Ty}
+
+theorem push_step (m : v ∈ stacks W (.lam a b t)) (d : Squeeze w v) :
+    ∃ u, u ∈ stacks W t ∧ Squeeze (a::w) u ∧
+      ∀ r, u ∈ stacks W r → v ∈ stacks W (.lam a b r) := by
+  obtain ⟨j,m⟩ := pass_lam.mp m
+  rcases m with i|⟨h,i⟩
+  · exact ⟨_,i,.keep d,fun _ e => pass_lam.mpr ⟨j,.inl e⟩⟩
+  · obtain ⟨q,rfl⟩ := List.head?_eq_some_iff.mp h
+    exact ⟨_,i,.share d,fun _ e => pass_lam.mpr ⟨j,.inr ⟨rfl,e⟩⟩⟩
+
+theorem chain (cl : Closed s) (p : Builds id t k z a)
+    (f : v ∈ stacks W t) (sub : z.Sublist w) (d : Squeeze w v)
+    (ok : (Goal.mk k z a).ok s) (big : MaxAt W v k z a t.nodes) :
+    Chain s W t.nodes := by
+  induction p generalizing v w with
+  | var =>
+    exact extend_chain .var f sub d ok big (Nat.lt_succ_self _) (Nat.le_refl _) (empty_chain _ _)
+  | @neu z a t p ih =>
+    have u : MaxAt W v true z a t.nodes := by
+      intro r g e
+      exact Nat.le_of_succ_le_succ (big _ (.neu g) e)
+    exact extend_chain (.neu p) f sub d ok big (Nat.lt_succ_self _)
+      (by simp only [Shape.nodes]; omega) (ih f sub d ⟨ok.1,ok.2⟩ u)
+  | @lam z a b t p ih =>
+    obtain ⟨v',m,k,lift⟩ := push_step f d
+    have u : MaxAt W v' false (a::z) b t.nodes := by
+      intro r g e
+      exact Nat.le_of_succ_le_succ (big _ (.lam g) (lift _ e))
+    obtain ⟨i,j⟩ := cl (a := a) (b := b) ok.2
+    have e : (a::z) ⊆ s := List.cons_subset.mpr ⟨i,ok.1⟩
+    exact extend_chain (.lam p) f sub d ok big (Nat.lt_succ_self _)
+      (by simp only [Shape.nodes]; omega) (ih m (sub.cons_cons a) k ⟨e,j⟩ u)
+  | @app a b l r z t u p g e ih jh =>
+    obtain ⟨x,y⟩ := pass_app.mp f
+    have lz := e.merge.subL
+    have rz := e.merge.subR
+    have i := List.Subset.trans lz.subset ok.1
+    have j := List.Subset.trans rz.subset ok.1
+    have k := p.normal.target cl i rfl
+    by_cases h : u.nodes ≤ t.nodes
+    · have mx : MaxAt W v true l (a ⟶ b) t.nodes := by
+        intro s' p' v'
+        have c := big _ (.app p' g e) (pass_app.mpr ⟨v',y⟩)
+        simp only [Shape.nodes] at c
+        omega
+      exact extend_chain (.app p g e) f sub d ok big
+        (by simp only [Shape.nodes]; omega) (by simp only [Shape.nodes]; omega)
+        (ih x (lz.trans sub) d ⟨i,k⟩ mx)
+    · have mx : MaxAt W v false r a u.nodes := by
+        intro s' g' v'
+        have c := big _ (.app p g' e) (pass_app.mpr ⟨x,v'⟩)
+        simp only [Shape.nodes] at c
+        omega
+      exact extend_chain (.app p g e) f sub d ok big
+        (by simp only [Shape.nodes]; omega) (by simp only [Shape.nodes]; omega)
+        (jh y (rz.trans sub) d ⟨j,(cl k).1⟩ mx)
+
+def cutoff (a : Ty) (W : List Ctx) := 2 ^ cap (alphabet a.subs W) (W.flatMap sublists) []
+
+theorem max_bound (p : Slice W a t) (big : ∀ r, Slice W a r → r.nodes ≤ t.nodes) :
+    t.nodes < cutoff a W := by
+  obtain ⟨u,m⟩ := p
+  obtain ⟨h,r,l,_⟩ := chain a.closed u m (.refl _) .nil ⟨by simp,a.self_mem⟩
+    (fun r d k => big r ⟨d,k⟩)
+  exact Nat.lt_of_lt_of_le l (Nat.pow_le_pow_right (by decide) (Nat.le_trans (cap_ge _ _ h) r))
+
+end Ticket.Blocks
+
+/- Ticket/Slice.lean -/
+
+/-! Deciding finiteness for a finite set of permitted binder stacks at
+any order. The unrestricted transfer checks inclusion independently. -/
+namespace Ticket.Blocks
+open Boundary
+
+variable {W : List Ctx} {a : Ty}
+
+theorem bounded_slice (h : Listed (Slice W a)) :
+    ∀ t, Slice W a t → t.nodes < cutoff a W := by
+  obtain ⟨ts,c⟩ := h
+  obtain ⟨m,b⟩ := list_bound ts Shape.nodes
+  intro t p
+  obtain ⟨u,j,e⟩ := AF.minimum (Slice W a) (fun r => m - r.nodes) ⟨t,p⟩
+  have big (r : Shape Ty) (i : Slice W a r) : r.nodes ≤ u.nodes := by
+    have l := b r (c r i)
+    have k := e r i
+    omega
+  exact Nat.lt_of_le_of_lt (big t p) (max_bound j big)
+
+def finiteSlice (W : List Ctx) (a : Ty) := !(exceeds W a (cutoff a W))
+
+theorem finiteSlice_iff (W : List Ctx) (a : Ty) :
+    finiteSlice W a = true ↔ Listed (Slice W a) := by
+  rw [finiteSlice,Bool.not_eq_true',← Bool.not_eq_true,exceeds_iff]
+  constructor
+  · intro h
+    refine ⟨candidates id (cutoff a W) (goalOf a),?_⟩
+    intro t p
+    have i : ¬ cutoff a W ≤ t.nodes := fun b => h ⟨t,p,b⟩
+    exact Builds.mem p.1 (Nat.le_trans t.height_le (by omega))
+  · rintro h ⟨t,p,b⟩
+    exact Nat.not_lt_of_ge b (bounded_slice h t p)
+
+theorem restricted_infinite (i : finiteSlice W a = false) :
+    ¬ Listed (Inhabitant a) := by
+  intro h
+  obtain ⟨ts,b⟩ := (projection_finite id _).mp h
+  have t := (finiteSlice_iff W a).mpr ⟨ts,fun t p => b t p.1⟩
+  rw [i] at t
+  contradiction
+
+theorem included_finite (h : included W a = true) :
+    finiteSlice W a = true ↔ Listed (Inhabitant a) := by
+  rw [projection_finite id,finiteSlice_iff]
+  have same : Slice W a = Language id a := by
+    funext t
+    exact propext ⟨fun i => i.1,fun i => ⟨i,included_iff.mp h _ i⟩⟩
+  rw [same]
+
+/-- A negative result for the slice certifies unrestricted infinitude.
+For a finite slice we check whether that slice contains every proof. -/
+def classify (W : List Ctx) (a : Ty) : Option Bool :=
+  if finiteSlice W a then
+    if included W a then some true else none
+  else some false
+
+theorem classify_spec {b : Bool} (h : classify W a = some b) :
+    b = true ↔ Listed (Inhabitant a) := by
+  unfold classify at h
+  split at h
+  · split at h
+    · rename_i g i
+      cases h
+      rw [← included_finite i,g]
+    · contradiction
+  · rename_i g
+    cases h
+    simp [restricted_infinite (Bool.eq_false_iff.mpr g)]
+
+end Ticket.Blocks
+
+/- Ticket/SingleInner.lean -/
+
+/-! A syntactic fragment. After the initial abstractions, every new
+binder has the same domain. Its multiplicity is unrestricted. -/
+namespace Ticket.Blocks
+open Boundary
+
+def Uniform (B : Ctx) (p : Ty) :=
+  ∀ x ∈ p::B, ∀ y ∈ binders x, ∀ r ∈ binders y, r = p
+
+def family (B : Ctx) (p : Ty) := sublists B ++ (sublists B).map (p :: ·)
+
+variable {B v z : Ctx} {p x a b : Ty} {k : Bool} {t : Shape Ty}
+
+theorem inner_mem (h : v.Sublist B) : v ∈ family B p :=
+  List.mem_append.mpr (.inl (mem_sublists.mpr h))
+
+theorem inner_push (i : v ∈ family B p) :
+    p::v ∈ family B p ∨ v.head? = some p := by
+  rcases List.mem_append.mp i with i|i
+  · exact .inl (List.mem_append.mpr (.inr (List.mem_map.mpr ⟨_,i,rfl⟩)))
+  · obtain ⟨_,_,rfl⟩ := List.mem_map.mp i
+    exact .inr rfl
+
+theorem spine_binder (i : (a ⟶ b) ∈ x.spine) : a ∈ binders x := by
+  induction x with
+  | atom => simp [Ty.spine] at i
+  | arr x y _ ih =>
+    rw [Ty.spine,List.mem_cons] at i
+    rw [binders,List.mem_append]
+    rcases i with h|h
+    · cases h; exact .inr (.head _)
+    · exact .inl (ih h)
+
+def Phase (B : Ctx) (p : Ty) (v : Ctx) (k : Bool) (a : Ty) :=
+  k = true ∨ (binders a ++ v).Sublist B ∨ ∀ r ∈ binders a, r = p
+
+theorem passes (uniform : Uniform B p) (h : Builds id t k z a)
+    (c : z ⊆ p::B) (i : v ∈ family B p) (m : Phase B p v k a) :
+    v ∈ stacks (family B p) t := by
+  induction h generalizing v with
+  | var => exact i
+  | neu _ ih => exact ih c i (.inl rfl)
+  | @app a b l r z t u h _ e ih jh =>
+    have j := List.Subset.trans e.merge.subL.subset c
+    obtain ⟨x,o,d⟩ := h.normal.head rfl
+    exact pass_app.mpr ⟨ih j i (.inl rfl),jh (List.Subset.trans e.merge.subR.subset c)
+      i (.inr (.inr (uniform x (j o) a (spine_binder d))))⟩
+  | @lam z a b t _ ih =>
+    apply pass_lam.mpr
+    refine ⟨i,?_⟩
+    rcases m with h|h|h
+    · contradiction
+    · simp only [binders,List.append_assoc,List.singleton_append] at h
+      have u := (List.sublist_append_right _ _).trans h
+      have j : a ∈ B := u.subset (.head _)
+      exact .inl (ih (List.cons_subset.mpr ⟨.tail _ j,c⟩) (inner_mem u) (.inr (.inl h)))
+    · rw [binders] at h
+      have e : a = p := h a (List.mem_append.mpr (.inr (.head _)))
+      subst a
+      have u : ∀ r ∈ binders b, r = p :=
+        fun r k => h r (List.mem_append.mpr (.inl k))
+      have l : p::z ⊆ p::B := List.cons_subset.mpr ⟨.head _,c⟩
+      rcases inner_push i with j|j
+      · exact .inl (ih l j (.inr (.inr u)))
+      · exact .inr ⟨j,ih l i (.inr (.inr u))⟩
+
+theorem uniform_included {a p : Ty} (h : Uniform (binders a) p) :
+    included (family (binders a) p) a = true :=
+  included_iff.mpr (fun _ t => passes h t (by simp) (inner_mem (List.nil_sublist _))
+    (.inr (.inl (by simp))))
+
+def single (a p : Ty) := finiteSlice (family (binders a) p) a
+
+theorem single_iff {a p : Ty} (h : Uniform (binders a) p) :
+    single a p = true ↔ Listed (Inhabitant a) :=
+  included_finite (uniform_included h)
+
+theorem counter_uniform : Uniform (binders Counter.A) Counter.p := by
+  simp [Uniform,Counter.A,Counter.F,Counter.G,Counter.p,binders]
+
+theorem beyond_two :
+    Counter.A.order = 3 ∧
+    (single Counter.A Counter.p = true ↔ Listed (Inhabitant Counter.A)) :=
+  ⟨Counter.order_three,single_iff counter_uniform⟩
+
+end Ticket.Blocks
+
+/- Ticket/Alternating.lean -/
+
+/-! A limit of bounded binder histories, at order three.
+F takes an older q, then p and q, then a new two-binder body.
+The newer q becomes the older q in that body. -/
+namespace Ticket.Blocks.Alternating
+open Boundary
+
+def p := Ty.atom 0
+def q := Ty.atom 1
+def r := Ty.atom 2
+def T := q ⟶ r
+def H := p ⟶ T
+def G := q ⟶ H
+def D := H ⟶ r
+def E := q ⟶ D
+def J := p ⟶ E
+def F := q ⟶ J
+def B := G ⟶ G
+def A := F ⟶ B
+
+theorem order : A.order = 3 := rfl
+
+/-- Three separate variable positions, even when their types coincide. -/
+theorem feed {a : Ty} {z : Ctx} {n : Nat} (h : NF true z (q ⟶ p ⟶ q ⟶ a) n) :
+    NF true (q::p::q::z) a (n+2+1+2+1+2+1) := by
+  have x := NF.app h (.neu .var) (.right (Merge.empty _))
+  have y := NF.app x (.neu .var) (.right (Merge.empty _))
+  have t := NF.app y (.neu .var) (.right (Merge.empty _))
+  exact t
+
+theorem base : NF false [q,G] H 5 :=
+  .neu (.app .var (.neu .var) (.right (.left .nil)))
+
+theorem iteration (n : Nat) :
+    ∃ m, n < m ∧ NF false [q,p,q,G,F] r m := by
+  induction n with
+  | zero =>
+    have f := feed (a := D) (z := [F]) .var
+    exact ⟨_,by decide,.neu (.app f base (.both (.left (.left (.right (.left .nil))))))⟩
+  | succ n ih =>
+    obtain ⟨m,l,h⟩ := ih
+    have t : NF false [q,G,F] H (m+1+1) := .lam (.lam h)
+    have f := feed (a := D) (z := [F]) .var
+    exact ⟨_,by omega,.neu (.app f t (.both (.left (.left (.right (.both .nil))))))⟩
+
+theorem infinite : ¬ Listed (Inhabitant A) := by
+  rw [finite_inhabitants]
+  rintro ⟨m,h⟩
+  obtain ⟨n,l,g⟩ := iteration m
+  have b := h _ (.lam (.lam (.lam (.lam (.lam g)))))
+  omega
+
+def pos := [A,B,G,H,T,r,p,q]
+def neg := [F,J,E,D,G,H,T,r,p,q]
+
+/-- The first bit is true when p tops the stack, the second for neutral
+proofs. The two columns break different edges of the same dependency cycle. -/
+def score (top mode : Bool) (a : Ty) : Nat :=
+  if mode then
+    if a = J ∨ a = H then 3
+    else if a = E ∨ a = T then 4
+    else if a = D then 5
+    else if a = r then (if top then 7 else 6)
+    else 1
+  else
+    if a = p ∨ a = q then 2
+    else if a = H then (if top then 6 else 4)
+    else if a = T then (if top then 5 else 8)
+    else if a = r then (if top then 8 else 7)
+    else if a = G then 10
+    else if a = B then 11
+    else 12
+
+def posRule (t : Bool) (a : Ty) : Prop :=
+  score t true a < score t false a ∧ score t false a ≤ 12 ∧
+    match a with
+    | .atom _ => True
+    | .arr x y => x ∈ neg ∧ y ∈ pos ∧
+        (t = decide (x = p) → score t false y < score t false a)
+
+def negRule (t : Bool) (a : Ty) : Prop :=
+  match a with
+  | .atom _ => True
+  | .arr x y => y ∈ neg ∧ x ∈ pos ∧
+      score t true a < score t true y ∧ score t false x < score t true y
+
+instance (t : Bool) (a : Ty) : Decidable (posRule t a) := by
+  cases a <;> unfold posRule <;> dsimp only <;> infer_instance
+instance (t : Bool) (a : Ty) : Decidable (negRule t a) := by
+  cases a <;> unfold negRule <;> dsimp only <;> infer_instance
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1200000 in
+theorem positive (t : Bool) : ∀ a ∈ pos, posRule t a := by cases t <;> decide
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1200000 in
+theorem negative (t : Bool) : ∀ a ∈ neg, negRule t a := by cases t <;> decide
+
+end Ticket.Blocks.Alternating
+
+/- Ticket/Limit.lean -/
+
+/-! The alternating example has unbounded proofs, yet every finite
+choice of permitted stacks admits only finitely many shapes. -/
+namespace Ticket.Blocks.Alternating
+open Boundary
+
+variable {W : List Ctx} {a : Ty} {z v : Ctx} {k : Bool} {t : Shape Ty}
+
+def top (v : Ctx) := decide (v.head? = some p)
+
+theorem neutral {n : Nat} (h : NF k z a n) (e : k = true) (c : z ⊆ neg) : a ∈ neg := by
+  induction h with
+  | var => exact c (.head _)
+  | app _ _ m ih _ =>
+    have i := ih rfl (List.Subset.trans m.merge.subL.subset c)
+    exact (negative false _ i).1
+  | neu | lam => contradiction
+
+theorem height {m : Nat} (size : ∀ u ∈ W, List.length u ≤ m)
+    (g : Builds id t k z a) (c : z ⊆ neg) (e : k = true ∨ a ∈ pos)
+    (i : v ∈ stacks W t) :
+    t.height ≤ 12 * (m - v.length) + score (top v) k a := by
+  induction g generalizing v with
+  | var =>
+    rw [Shape.height]
+    unfold score
+    simp only [if_true]
+    repeat' first | omega | split
+  | @neu z a t g ih =>
+    have u := ih c (.inl rfl) i
+    have j := (positive (top v) a (e.resolve_left (by decide))).1
+    rw [Shape.height]; omega
+  | @app x y l r z t u g h p ih jh =>
+    have i' := List.Subset.trans p.merge.subL.subset c
+    have j' := List.Subset.trans p.merge.subR.subset c
+    have f := neutral g.normal rfl i'
+    have d : y ∈ neg ∧ x ∈ pos ∧ score (top v) true (x ⟶ y) < score (top v) true y ∧
+        score (top v) false x < score (top v) true y := negative (top v) _ f
+    obtain ⟨k,l⟩ := pass_app.mp i
+    have a' := ih i' (.inl rfl) k
+    have b' := jh j' (.inr d.2.1) l
+    rw [Shape.height]; omega
+  | @lam z x y u g ih =>
+    have j := e.resolve_left (by decide)
+    have r := positive (top v) _ j
+    have d : x ∈ neg ∧ y ∈ pos ∧
+        (top v = decide (x = p) → score (top v) false y < score (top v) false (x ⟶ y)) :=
+      r.2.2
+    have f {w : Ctx} := ih (v := w) (List.cons_subset.mpr ⟨d.1,c⟩) (.inr d.2.1)
+    rw [Shape.height]
+    rcases (pass_lam.mp i).2 with a|⟨b,a⟩
+    · have l := size _ ((stacks_sub _ _).subset a)
+      rw [List.length_cons] at l
+      have n := f a
+      simp only [List.length_cons,id_eq] at n
+      have k := (positive (top (x::v)) _ d.2.1).2.1
+      have u := r.1
+      omega
+    · have n := f a
+      have k := d.2.2 (by simp [top,b])
+      omega
+
+theorem finite_each (W : List Ctx) : Listed (Slice W A) := by
+  obtain ⟨m,size⟩ := list_bound W List.length
+  refine ⟨candidates id (12*m + 12) (goalOf A),?_⟩
+  rintro t ⟨g,i⟩
+  exact Builds.mem g (by
+    have b := height size g (by simp) (.inr (.head _)) i
+    simpa only [List.length_nil,Nat.sub_zero,show score (top []) false A = 12 from rfl] using b)
+
+theorem obstruction (W : List Ctx) :
+    A.order = 3 ∧ ¬ Listed (Inhabitant A) ∧ finiteSlice W A = true ∧ classify W A = none := by
+  have f := (finiteSlice_iff W A).mpr (finite_each W)
+  have h : ¬ included W A = true := fun g => infinite ((included_finite g).mp f)
+  exact ⟨order,infinite,f,by simp [classify,f,h]⟩
+
+end Ticket.Blocks.Alternating
+
+/- Ticket/Beyond.lean -/
+
+/-! The two order-three examples differ even though both have infinitely
+many normal inhabitants. One finite list of stacks suffices for all
+proofs of the first. Every such list misses proofs of the second. -/
+namespace Ticket.Blocks
+open Boundary
+
+instance (B : Ctx) (p : Ty) : Decidable (Uniform B p) := by
+  unfold Uniform
+  infer_instance
+
+theorem counter_infinite : ¬ Listed (Inhabitant Counter.A) := by
+  rw [projection_finite id]
+  rintro ⟨xs,f⟩
+  obtain ⟨m,h⟩ := list_bound xs Shape.nodes
+  have j := Counter.family_valid_of_le id (n := m+2) (m := m+2)
+    (by omega) (by omega) (Nat.le_refl _)
+  have b := h _ (f _ j)
+  have k (n : Nat) (t : Shape Ty) : n ≤ (Counter.wrap id n t).nodes := by
+    induction n with
+    | zero => exact Nat.zero_le _
+    | succ n ih => simp only [Counter.wrap,Shape.nodes]; omega
+  have l := k (m+2) (Counter.spine id (m+2-1))
+  simp only [Counter.family,Shape.nodes] at b
+  omega
+
+theorem nonregular_decided :
+    Counter.A.order = 3 ∧ ¬ Regular (Language id Counter.A) ∧
+    ¬ Listed (Inhabitant Counter.A) ∧
+    Blocks.classify (family (binders Counter.A) Counter.p) Counter.A = some false := by
+  have i := uniform_included counter_uniform
+  have f : ¬ finiteSlice (family (binders Counter.A) Counter.p) Counter.A = true :=
+    fun e => counter_infinite ((included_finite i).mp e)
+  exact ⟨Counter.order_three,Counter.nonregular _,counter_infinite,by simp [Blocks.classify,f]⟩
+
+end Ticket.Blocks
+
 /- Ticket.lean -/
 
 
@@ -7224,3 +11458,100 @@ example {m : Nat} (h : 1 ≤ m) :
 #print axioms Ticket.Boundary.Ordered.sublists
 #print axioms Ticket.Boundary.Reach.valid
 #print axioms Ticket.Boundary.plug
+
+/-! Polynomial certificates, clocked machines and both reductions. -/
+section
+open Ticket.Complexity
+
+example (a : Ty) (l : a.order ≤ 2) :
+    (Certificate.Certified a 0 ↔ Prov a) ∧
+    (Certificate.Certified a (heightLimit a) ↔ ¬ Listed (Inhabitant a)) :=
+  Certificate.certificates l
+
+example (a : Ty) : Prov a ↔ ¬ Listed (Inhabitant (loop a)) := loop_iff a
+
+example (s : CNF Nat) : Satisfies s ↔ Prov (target s) := target_iff s
+
+example : Complete NP (fun a => a.order ≤ 2 ∧ Prov a) ∧
+    Complete NP (fun a => a.order ≤ 2 ∧ ¬ Listed (Inhabitant a)) ∧
+    Complete coNP (fun a => a.order ≤ 2 ∧ Listed (Inhabitant a)) := classification
+
+example {L : TM.Word → Prop} (h : TM.MachineNP L) :
+    Reduces L LowProv ∧ Reduces L LowInfinite ∧ Reduces (fun w => ¬ L w) LowFinite :=
+  machine_hard h
+
+example : ShortVerifier LowProv ∧ ShortVerifier LowInfinite ∧
+    ShortVerifier (fun a => ¬ LowFinite a) := finite_verifiers
+
+end
+
+#print axioms Ticket.Certificate.check_sound
+#print axioms Ticket.Certificate.check_complete
+#print axioms Ticket.Certificate.keys_length
+#print axioms Ticket.Certificate.certificates
+#print axioms Ticket.Certificate.relational
+#print axioms Ticket.Body.covers_iff
+#print axioms Ticket.Boundary.loop_order
+#print axioms Ticket.Boundary.loop_iff
+#print axioms Ticket.Sat.construct
+#print axioms Ticket.Sat.Interpret.extract
+#print axioms Ticket.Complexity.Op.size
+#print axioms Ticket.Complexity.polynomial
+#print axioms Ticket.Complexity.P.bound
+#print axioms Ticket.Complexity.Reduces.resources
+#print axioms Ticket.Complexity.FO.compile
+#print axioms Ticket.Complexity.Circuit.correct
+#print axioms Ticket.Complexity.cnf_complete
+#print axioms Ticket.Complexity.NP.short
+#print axioms Ticket.Complexity.TM.table_iff
+#print axioms Ticket.Complexity.TM.machine_np
+#print axioms Ticket.Complexity.acceptsFO
+#print axioms Ticket.Complexity.targetP
+#print axioms Ticket.Complexity.target_low
+#print axioms Ticket.Complexity.target_body
+#print axioms Ticket.Complexity.target_iff
+#print axioms Ticket.Complexity.transfer
+#print axioms Ticket.Complexity.classification
+#print axioms Ticket.Complexity.finite_verifiers
+#print axioms Ticket.Complexity.machine_hard
+
+/-! Finiteness with a finite set of permitted binder stacks. -/
+example (a : Ty) (W : List Ctx) :
+    Blocks.finiteSlice W a = true ↔
+      Listed (fun t => Language id a t ∧ [] ∈ Blocks.stacks W t) :=
+  Blocks.finiteSlice_iff W a
+
+example {a : Ty} {W : List Ctx} (h : Blocks.included W a = true) :
+    Blocks.finiteSlice W a = true ↔ Listed (Inhabitant a) :=
+  Blocks.included_finite h
+
+example {a p : Ty} (h : ∀ x ∈ p::binders a, ∀ y ∈ binders x, ∀ r ∈ binders y, r = p) :
+    Blocks.single a p = true ↔ Listed (Inhabitant a) := Blocks.single_iff h
+
+example (W : List Ctx) :
+    Blocks.Alternating.A.order = 3 ∧ ¬ Listed (Inhabitant Blocks.Alternating.A) ∧
+    Blocks.finiteSlice W Blocks.Alternating.A = true ∧
+    Blocks.classify W Blocks.Alternating.A = none := Blocks.Alternating.obstruction W
+
+#print axioms Ticket.NF.squeeze
+#print axioms Ticket.Boundary.Builds.squeeze
+#print axioms Ticket.Blocks.fixed
+#print axioms Ticket.Blocks.pair
+#print axioms Ticket.Blocks.ends
+#print axioms Ticket.Blocks.cap_mono
+#print axioms Ticket.Blocks.exceeds_iff
+#print axioms Ticket.Blocks.included_iff
+#print axioms Ticket.Blocks.chain
+#print axioms Ticket.Blocks.max_bound
+#print axioms Ticket.Blocks.bounded_slice
+#print axioms Ticket.Blocks.finiteSlice_iff
+#print axioms Ticket.Blocks.restricted_infinite
+#print axioms Ticket.Blocks.included_finite
+#print axioms Ticket.Blocks.classify_spec
+#print axioms Ticket.Blocks.uniform_included
+#print axioms Ticket.Blocks.single_iff
+#print axioms Ticket.Blocks.nonregular_decided
+#print axioms Ticket.Blocks.Alternating.infinite
+#print axioms Ticket.Blocks.Alternating.height
+#print axioms Ticket.Blocks.Alternating.finite_each
+#print axioms Ticket.Blocks.Alternating.obstruction

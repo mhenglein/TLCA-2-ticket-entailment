@@ -71,3 +71,31 @@ def main : IO Unit := do
     checkBool s!"order-two table {label}" (Boundary.classify t == some (yes,inf)) true
   let higher := ((a ⟶ a) ⟶ a) ⟶ (a ⟶ a ⟶ a) ⟶ a
   checkBool "order three outside table" (Boundary.classify higher).isNone true
+  let yes : Complexity.Instance := [[(4000,true),(4000,true)],[(4000,true)]]
+  let no : Complexity.Instance := [[(7,true)],[(7,false)]]
+  checkBool "CNF empty" (Complexity.verifyWord ([],[])) true
+  checkBool "CNF empty clause" (Complexity.verifyWord ([[]],[])) false
+  checkBool "CNF sparse repeated" (Complexity.verifyWord (yes,[true])) true
+  checkBool "CNF contradicted true" (Complexity.verifyWord (no,[true])) false
+  checkBool "CNF contradicted false" (Complexity.verifyWord (no,[false])) false
+  checkBool "CNF empty has spare" (Complexity.vars [] == 1) true
+  checkBool "CNF selected hit" (Complexity.hits no 0 true == [0]) true
+  checkBool "CNF opposite hit" (Complexity.hits no 0 false == [1]) true
+  checkBool "CNF generated order" ((Complexity.target no).order == 2) true
+  checkBool "loop stays order two" ((Boundary.loop (Complexity.target yes)).order == 2) true
+  let v : Certificate.Claim := ⟨true,a,(0,a),1,[(0,a)]⟩
+  let u : Certificate.Claim := ⟨false,a,(0,a),2,[(0,a)]⟩
+  checkBool "certificate I" (Certificate.check ident 0 [v,u]) true
+  checkBool "missing premise" (Certificate.check ident 0 [u]) false
+  checkBool "forged height" (Certificate.check ident 0 [v,{u with ht := 3}]) false
+  let allowed : List Ctx := [[],[a]]
+  let two := Boundary.Shape.lam a ident idTree
+  let mixed := Boundary.Shape.lam b ident idTree
+  checkBool "same binder may repeat" (decide ([] ∈ Blocks.stacks allowed two)) true
+  checkBool "different binder needs space" (decide ([] ∈ Blocks.stacks [[],[a],[b]] mixed)) false
+  checkBool "different binder with space" (decide ([] ∈ Blocks.stacks [[],[b],[a,b]] mixed)) true
+  checkBool "uniform nonregular example"
+    (decide (Blocks.Uniform (Boundary.binders Boundary.Counter.A) Boundary.Counter.p)) true
+  checkBool "alternating example outside uniform condition"
+    (decide (Blocks.Uniform (Boundary.binders Blocks.Alternating.A) Blocks.Alternating.p)) false
+  checkBool "empty slice at an atom" (Blocks.finiteSlice [] a) true
