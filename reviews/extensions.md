@@ -51,3 +51,11 @@ checks. I compared the revised reviewer's 50 axiom answers and all 33
 runtime checks byte for byte with the final clean build. The final
 source files match all 36 recorded input hashes. See the [verification
 record](../STATE.md) for the main measurements and their limits.
+
+## Paper review
+
+The mathematical reviewer also checked the [paper](../paper/ticket-entailment.tex).
+I clarified that the later record need only contain the earlier one,
+specified the common alphabet for the corollary to Theorem 3 and defined
+the certificate node count explicitly before Theorem 4. These wording
+changes leave every formal statement unchanged.

@@ -330,8 +330,9 @@ its plain readings. There are finitely many possible records.
 
 Assume first that comparison is almost full on a collection of roots.
 Use the list and intersection facts to find two forests of these roots
-with both an embedding of their lists and equal records. Given an earlier
-plain word \(w\), the matched roots of the later forest can read exactly
+with an embedding of their lists such that the later record contains the
+earlier one. Given an earlier plain word \(w\), the matched roots of
+the later forest can read exactly
 their assigned positions. For the unmatched roots take the later plain
 reading with the same profile as \(w\). The fitting lemma gives a flexible
 reading inside \(w\). Keep only its unmatched projections. Sharing
@@ -453,8 +454,10 @@ leaves the same problem with one fewer pair and exchanged letters.
 At zero pairs the target is empty. Therefore \(P_m A_m\) and \(P_m\)
 agree on \emph{all} tests through length \(m\), yet transfer fails.
 
-Now forbid every subsequence of each \(v\in H\). A separator for \(w\)
-over \(S\) exists exactly when every \(v\) misses a reduced test of
+For this corollary take \(S\) to consist of \(m\) distinct types. Use
+\(S\) for both leaves and application labels, and take \(w\) over \(S\).
+Forbid every subsequence of each \(v\in H\). A separator exists exactly
+when every \(v\in H\) misses a reduced test of
 \(w\) through length \(m+1\). Necessity follows by fitting. For sufficiency
 put one missing test's chain per \(v\) in parallel with the leaves of
 \(w\). Jumps cannot cross parallel branches. For \(a,b\in S\) take
@@ -483,7 +486,8 @@ Two children & Application & \(n+m+1\)\\
 \bottomrule
 \end{tabular}
 \end{center}
-Here \(n,m\) count the child nodes recursively. A smallest proof of
+Here \(n,m\) count the nodes of the two subtrees. Write \(\abs c\)
+for \code{c.nodes}, the total count in certificate \(c\). A smallest proof of
 \(p\arr p\) has three nodes. Its root is an abstraction, its only
 child changes mode and its leaf is a variable with context \([p]\).
 The count is for normal sequent proof trees. The corresponding measures
