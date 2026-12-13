@@ -1,4 +1,5 @@
 import Ticket.Read
+import Ticket.Short
 
 /-! Decide whether some finite forest separates one plain reading from the
 forbidden flexible readings. Each iteration adds a previously absent table.
@@ -149,12 +150,49 @@ theorem scatter_in (i : w ⊆ s) : F.In s (scatter w) := by
     obtain ⟨u,v⟩ := List.cons_subset.mp i
     exact ⟨u,ih v⟩
 
+theorem solution_avoids (u : Solution s w ws) : ∀ v ∈ ws, ¬ Squeeze w v := by
+  obtain ⟨_,_,p,d⟩ := u
+  exact fun v i c => d v i (p.squeeze c).run
+
+theorem distinct_tags (s : Ctx) : s.eraseDups.Nodup := by
+  induction s using (measure (fun t : Ctx => t.length)).wf.induction with
+  | h s ih =>
+    cases s with
+    | nil => simp
+    | cons a t =>
+      rw [List.eraseDups_cons,List.nodup_cons]
+      exact ⟨by simp, ih _ (Nat.lt_succ_of_le (List.length_filter_le _ _))⟩
+
+/-- At most one distinct application label per gap in the word suffices. -/
+theorem short_solution (hw : w ⊆ s) (n : w.length ≤ s.eraseDups.length + 1) :
+    Solution s w ws ↔ ∀ v ∈ ws, ¬ Squeeze w v := by
+  refine ⟨solution_avoids,fun h => ?_⟩
+  obtain ⟨f,i,_,p,e⟩ := exactChain s.eraseDups (distinct_tags s)
+    (fun {_} j => List.mem_eraseDups.mp j) hw n
+  exact ⟨f,i,p,fun v j g => h v j (e v g)⟩
+
+theorem scatter_plain (w : Ctx) : Plain (scatter w) w := by
+  induction w with
+  | nil => exact .emp
+  | cons a w ih => exact .par .leaf ih (.left (Merge.empty _).swap)
+
+/-- Never build a table for a short context. The negative shortcut also
+works for long contexts. With no forbidden word, scatter always suffices. -/
 def feasible (s w : Ctx) (ws : List Ctx) : Decidable (Solution s w ws) :=
-  if h : w ∈ ws then isFalse (by rintro ⟨_,_,p,u⟩; exact u w h p.run)
-  else if i : ∀ a ∈ w, a ∈ s then
-    if q : separates w ws (scatter w) = true then
-      isTrue (solved (scatter_in (fun {_} e => i _ e)) q)
-    else saturate s w ws [] (by simp [Inside]) (by simp)
+  if i : ∀ a ∈ w, a ∈ s then
+    have hw : w ⊆ s := fun {_} e => i _ e
+    if d : ws.any (squeezes w) then
+      isFalse (by
+        obtain ⟨v,h,e⟩ := List.any_eq_true.mp d
+        exact fun u => solution_avoids u v h (squeezes_iff.mp e))
+    else if n : w.length ≤ s.eraseDups.length + 1 then
+      isTrue ((short_solution hw n).mpr fun v h c =>
+        d (List.any_eq_true.mpr ⟨v,h,squeezes_iff.mpr c⟩))
+    else if q : ws.any ((scatter w).test .flex) then
+      saturate s w ws [] (by simp [Inside]) (by simp)
+    else
+      isTrue ⟨_,scatter_in hw,scatter_plain w,fun _ h c =>
+        q (List.any_eq_true.mpr ⟨_,h,F.run_iff.mpr c⟩)⟩
   else isFalse (by rintro ⟨_,j,p,_⟩; exact i (fun _ t => p.subset j t))
 
 end Ticket

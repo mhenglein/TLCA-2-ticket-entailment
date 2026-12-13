@@ -85,10 +85,12 @@ theorem Merge.assoc (h : Merge l r z) {u : Ctx} (g : Merge z u w) :
       obtain ⟨_, p, q⟩ := ih e
       exact ⟨_, .both p, .both q⟩
 
-/-- Enumerate every cover by two sublists. The two sublists may overlap. -/
+/-- Enumerate every cover by two sublists. Try assigning a position to
+the right first, so early covers leave more hypotheses for the argument.
+The remaining choices give it to the function alone or to both sides. -/
 def splits : Ctx → List (Ctx × Ctx)
   | [] => [([], [])]
-  | a :: z => (splits z).flatMap fun (l,r) => [(a::l,r),(l,a::r),(a::l,a::r)]
+  | a :: z => (splits z).flatMap fun (l,r) => [(l,a::r),(a::l,r),(a::l,a::r)]
 
 theorem mem_splits : (l,r) ∈ splits z ↔ Merge l r z := by
   constructor
@@ -97,8 +99,8 @@ theorem mem_splits : (l,r) ∈ splits z ↔ Merge l r z := by
     | cons a z ih =>
       simp only [splits, List.mem_flatMap, Prod.exists, List.mem_cons, List.not_mem_nil, or_false]
       rintro ⟨x,y,h,e|e|e⟩ <;> cases e
-      · exact .left (ih h)
       · exact .right (ih h)
+      · exact .left (ih h)
       · exact .both (ih h)
   · intro h
     induction h with

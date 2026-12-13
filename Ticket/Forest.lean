@@ -38,9 +38,11 @@ def F.In (s : Ctx) : F → Prop
   | .par x y => In s x ∧ In s y
   | .node a x y => a ∈ s ∧ In s x ∧ In s y
 
-def F.Valid (n : Nat) (f : F) : Prop :=
+/-- Interpret an application label using the proof predicate P. The
+original proof uses NF. A finite monitor can add its state to the label. -/
+def F.Valid (P : Bool → Ctx → Ty → Nat → Prop) (n : Nat) (f : F) : Prop :=
   ∀ ⦃a x y⦄, Under a x y f → ∀ ⦃l r z⦄, Run x l → Run y r → RMerge l r z →
-    ∃ m, m ≤ n ∧ NF true z a m
+    ∃ m, m ≤ n ∧ P true z a m
 
 variable {a b : Ty} {x y f : F} {l r z s : Ctx} {n m : Nat}
 
@@ -68,27 +70,29 @@ theorem Under.lift {u v : F} (h : Under a x y (.node a u v))
   cases p with
   | node i p q e => exact .node (h.inside i) p q e
 
-theorem F.Valid.grow (h : F.Valid n f) (le : n ≤ m) : F.Valid m f := by
+variable {P : Bool → Ctx → Ty → Nat → Prop}
+
+theorem F.Valid.grow (h : F.Valid P n f) (le : n ≤ m) : F.Valid P m f := by
   intro a x y i l r z u v e
   obtain ⟨k, hk, p⟩ := h i u v e
   exact ⟨k, Nat.le_trans hk le, p⟩
 
 /-- Removing the newest variable. The last condition is the lifting property:
 any alternative reading of the remainder can use the same discharge. -/
-structure Rem (s : Ctx) (n : Nat) (f : F) (a : Ty) (z : Ctx) (g : F) : Prop where
+structure Rem (P : Bool → Ctx → Ty → Nat → Prop) (s : Ctx) (n : Nat) (f : F) (a : Ty) (z : Ctx) (g : F) : Prop where
   alphabet : F.In s g
-  valid : F.Valid n g
+  valid : F.Valid P n g
   read : Plain g z
   lift : ∀ {w}, Run g w → Run f (a :: w)
 
-theorem validPar (p : F.Valid n x) (q : F.Valid n y) : F.Valid n (.par x y) := by
+theorem validPar (p : F.Valid P n x) (q : F.Valid P n y) : F.Valid P n (.par x y) := by
   intro a u v i
   cases i with
   | pl h => exact p h
   | pr h => exact q h
 
-theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid n f) :
-    ∃ g, Rem s n f a z g := by
+theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid P n f) :
+    ∃ g, Rem P s n f a z g := by
   generalize ez : a :: z = w at p
   induction p generalizing z with
   | emp => contradiction
@@ -98,8 +102,8 @@ theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid n f) :
   | @par x y l r t u v e ih jh =>
     cases ez
     obtain ⟨sx,sy⟩ := hs
-    have vx : F.Valid n x := fun _ _ _ i => hv (.pl i)
-    have vy : F.Valid n y := fun _ _ _ i => hv (.pr i)
+    have vx : F.Valid P n x := fun _ _ _ i => hv (.pl i)
+    have vy : F.Valid P n y := fun _ _ _ i => hv (.pr i)
     cases e with
     | left d =>
       obtain ⟨g,h⟩ := ih sx vx rfl
@@ -121,8 +125,8 @@ theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid n f) :
   | @node b x y l r t u v e ih jh =>
     cases ez
     obtain ⟨_,sx,sy⟩ := hs
-    have vx : F.Valid n x := fun _ _ _ i => hv (.nl i)
-    have vy : F.Valid n y := fun _ _ _ i => hv (.nr i)
+    have vx : F.Valid P n x := fun _ _ _ i => hv (.nl i)
+    have vy : F.Valid P n y := fun _ _ _ i => hv (.nr i)
     cases e with
     | right d =>
       obtain ⟨g,h⟩ := jh sy vy rfl
@@ -166,14 +170,14 @@ theorem NF.target {k} (h : NF k z a n) (hs : Closed s) (hz : z ⊆ s) (hk : k = 
 
 /-- The flexible language of this witness only produces sequents that have
 proofs at most as large as the given one. -/
-structure Witness (s : Ctx) (k : Bool) (z : Ctx) (a : Ty) (n : Nat) (f : F) : Prop where
+structure Witness (P : Bool → Ctx → Ty → Nat → Prop) (s : Ctx) (k : Bool) (z : Ctx) (a : Ty) (n : Nat) (f : F) : Prop where
   alphabet : F.In s f
-  valid : F.Valid n f
+  valid : F.Valid P n f
   read : Plain f z
-  realize : ∀ ⦃w⦄, Run f w → ∃ m, m ≤ n ∧ NF k w a m
+  realize : ∀ ⦃w⦄, Run f w → ∃ m, m ≤ n ∧ P k w a m
 
 theorem NF.witness {k} (h : NF k z a n) (hs : Closed s) (hz : z ⊆ s) (ha : a ∈ s) :
-    ∃ f, Witness s k z a n f := by
+    ∃ f, Witness NF s k z a n f := by
   induction h with
   | var =>
     refine ⟨.leaf _, ha, (by intro _ _ _ i; cases i), .leaf, ?_⟩
@@ -184,7 +188,7 @@ theorem NF.witness {k} (h : NF k z a n) (hs : Closed s) (hz : z ⊆ s) (ha : a �
     have hf := p.target hs hl rfl
     obtain ⟨x,wx⟩ := ih hl hf
     obtain ⟨y,wy⟩ := jh hr (hs hf).1
-    have v : F.Valid (n+m+1) (.node b x y) := by
+    have v : F.Valid NF (n+m+1) (.node b x y) := by
       intro c u v i
       cases i with
       | nl i => exact wx.valid.grow (by omega) i

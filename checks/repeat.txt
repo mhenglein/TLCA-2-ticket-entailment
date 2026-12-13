@@ -1,0 +1,1 @@
+PASS 1000 distinct pairs, 2000 decisions in 10174807458 ns

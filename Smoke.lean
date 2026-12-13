@@ -26,6 +26,31 @@ def main : IO Unit := do
   checkBool "plain needs all leaves" (t.test .plain [b,c]) false
   checkBool "flexible can jump" (t.test .flex [b,c]) true
   checkBool "wrong head" (t.test .flex [c,b]) false
-  -- Exercise saturation even when the parallel-leaf shortcut fails.
+  -- The first two contexts are within the exact short-case bound.
   checkBool "order separates" (@decide _ (feasible [a,b] [a,b] [[b,a]])) true
   checkBool "contraction prevents separation" (@decide _ (feasible [a] [a,a] [[a]])) false
+  checkBool "multiple runs" (squeezes [a,a,b,b,a] [a,b,a]) true
+  checkBool "no deletion across a gap" (squeezes [a,b,a] [b,a]) false
+  checkBool "no expansion" (squeezes [a,b] [a,a,b]) false
+  checkBool "duplicate palette" (@decide _ (feasible [a,a,b] [a,b,a] [[b,a]])) true
+  checkBool "foreign letter" (@decide _ (feasible [a] [b] [])) false
+  checkBool "empty palette" (@decide _ (feasible [] [] [])) true
+  checkBool "long word" (@decide _ (feasible [a,b] [a,a,b,b] [[a,b]])) false
+  -- Exercise the general table procedure directly, bypassing the fast paths.
+  checkBool "table separates" (@decide _ (saturate [a,b] [a,b] [[b,a]] [] (by simp [Inside]) (by simp))) true
+  checkBool "table rejects" (@decide _ (saturate [a] [a,a] [[a]] [] (by simp [Inside]) (by simp))) false
+  let ident := a ⟶ a
+  let w := (a ⟶ a ⟶ b) ⟶ a ⟶ b
+  checkBool "minimal identity" ((minimumProof ident).any fun d =>
+    d.nodes == 3 && verifyCert ident d) true
+  checkBool "minimal W" ((minimumProof w).any fun d => d.nodes == 10 && verifyCert w d) true
+  checkBool "no K certificate" (minimumProof (a ⟶ b ⟶ a)).isSome false
+  checkBool "fake leaf" (verifyCert ident (.zero (goalOf ident))) false
+  checkBool "wrong requested type" ((minimumProof ident).any (verifyCert w)) false
+  let ty := Monitor.iterator 0
+  for (threshold, nodes) in [(0,3),(1,7),(2,10)] do
+    let machine := Monitor.atLeast threshold
+    checkBool s!"minimum with {threshold} applications" ((machine.synth ty).any fun d =>
+      d.nodes == nodes && machine.verify ty d) true
+  checkBool "application required on identity" ((Monitor.atLeast 1).decideConstrained ident) false
+  checkBool "wrong monitor" (((Monitor.atLeast 0).synth ty).any ((Monitor.atLeast 1).verify ty)) false

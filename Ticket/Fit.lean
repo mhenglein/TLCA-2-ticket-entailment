@@ -1,6 +1,6 @@
 import Ticket.Forest
 
-/-! Finite information for unmatched roots. If every subsequence of length
+/-! Finite information for unmatched roots. If every reduced subsequence of length
 at most k survives in a new word, then a plain reading over at most k - 1
 application labels can still be read flexibly on some subword. -/
 namespace Ticket
@@ -34,34 +34,56 @@ def Ext (k : Nat) (w v : Ctx) : Prop :=
 
 variable {k : Nat} {a b : Ty} {l r z s w v : Ctx} {x y f : F}
 
-theorem Ext.sub (h : Ext k w v) (i : z.Sublist w) : Ext k z v :=
-  fun _ m t => h m (t.trans i)
+/-- Adjacent letters must differ in the *test*, even if its source
+contains long constant runs. -/
+def Reduced : Ctx → Prop
+  | [] => True
+  | a :: w => w.head? ≠ some a ∧ Reduced w
 
-theorem Ext.keep (h : Ext k w v) (a : Ty) : Ext k (a :: w) (a :: v) := by
-  intro t m e
-  cases e with
-  | cons _ i => exact (h m i).cons _
-  | cons_cons _ i => exact (h (by simp at m; omega) i).cons_cons _
+def Tests (k : Nat) (w v : Ctx) : Prop :=
+  ∀ ⦃t : Ctx⦄, Reduced t → t.length ≤ k → t.Sublist w → t.Sublist v
 
-/-- At the first occurrence of a, all the required shorter tails still fit. -/
-theorem Ext.first (h : Ext (k+1) (a :: w) v) :
-    ∃ t, (a :: t).Sublist v ∧ Ext k w t := by
-  have g : ∀ t : Ctx, t.length ≤ k → t.Sublist w → (a :: t).Sublist v :=
-    fun t m i => h (by simpa using m) (i.cons_cons a)
+theorem Tests.sub (h : Tests k w v) (i : z.Sublist w) : Tests k z v :=
+  fun _ d m t => h d m (t.trans i)
+
+/-- The first occurrence may be reused. A test starting with the same
+letter already has its own first letter. Prefix only the other tests. -/
+theorem Tests.first (h : Tests (k+1) (a :: w) v) :
+    ∃ t, (a :: t).Sublist v ∧ Tests k (a :: w) (a :: t) := by
+  have g : ∀ t : Ctx, Reduced t → t.length ≤ k → t.Sublist (a :: w) →
+      ∃ u, (a :: u).Sublist v ∧ t.Sublist (a :: u) := by
+    intro t d m i
+    by_cases eq : t.head? = some a
+    · cases t with
+      | nil => cases eq
+      | cons b t =>
+        have e : b = a := Option.some.inj eq
+        subst b
+        exact ⟨t,h d (Nat.le_succ_of_le m) i,.refl _⟩
+    · have r : t.Sublist w := by
+        cases i with
+        | cons _ i => exact i
+        | cons_cons _ _ => exact (eq rfl).elim
+      exact ⟨t,h ⟨eq,d⟩ (Nat.succ_le_succ m) (r.cons_cons _),(List.Sublist.refl _).cons _⟩
   clear h
   induction v with
-  | nil => cases g [] (Nat.zero_le _) (List.nil_sublist _)
+  | nil => obtain ⟨_,i,_⟩ := g [] trivial (Nat.zero_le _) (List.nil_sublist _); cases i
   | cons b v ih =>
     by_cases e : a = b
     · subst b
-      exact ⟨v, .refl _, fun t m i => (g t m i).of_cons_cons⟩
-    · have g' : ∀ t : Ctx, t.length ≤ k → t.Sublist w → (a :: t).Sublist v := by
-        intro t m i
-        cases g t m i with
-        | cons _ q => exact q
+      refine ⟨v,.refl _,?_⟩
+      intro t d m i
+      obtain ⟨_,p,q⟩ := g t d m i
+      exact q.trans p
+    · have g' : ∀ t : Ctx, Reduced t → t.length ≤ k → t.Sublist (a :: w) →
+          ∃ u, (a :: u).Sublist v ∧ t.Sublist (a :: u) := by
+        intro t d m i
+        obtain ⟨u,p,q⟩ := g t d m i
+        cases p with
+        | cons _ p => exact ⟨u,p,q⟩
         | cons_cons => contradiction
-      obtain ⟨u, hu, he⟩ := ih g'
-      exact ⟨u, hu.cons _, he⟩
+      obtain ⟨u,hu,he⟩ := ih g'
+      exact ⟨u,hu.cons _,he⟩
 
 def Tags (s : Ctx) (f : F) : Prop := ∀ ⦃a x y⦄, Under a x y f → a ∈ s
 
@@ -77,8 +99,11 @@ theorem F.In.tags (h : F.In s f) : Tags s f := by
 def Weak (k : Nat) (f : F) : Prop :=
   ∀ ⦃w v⦄, Plain f w → Ext k w v → ∃ u, Run f u ∧ u.Sublist v
 
+def ReducedWeak (k : Nat) (f : F) : Prop :=
+  ∀ ⦃w v⦄, Plain f w → Tests k w v → ∃ u, Run f u ∧ u.Sublist v
+
 def Strong (k : Nat) (f : F) : Prop :=
-  ∀ ⦃a w v⦄, Plain f (a :: w) → Ext k w v → ∃ u, Run f (a :: u) ∧ u.Sublist v
+  ∀ ⦃a w v⦄, Plain f (a :: w) → Tests k (a :: w) (a :: v) → ∃ u, Run f (a :: u) ∧ u.Sublist v
 
 private theorem joinKeep {u : Ctx} (i : u.Sublist (a :: v))
     (j : r.Sublist v) :
@@ -91,17 +116,17 @@ private theorem joinKeep {u : Ctx} (i : u.Sublist (a :: v))
     obtain ⟨_,h,g⟩ := Merge.union i j
     exact ⟨_,g,.both h⟩
 
-private theorem keepRight (wx : Weak k x) (sy : Strong k y)
-    (p : Plain x l) (q : Plain y r) (e : RMerge l r (a :: w)) (h : Ext k w v) :
+private theorem keepRight (wx : ReducedWeak k x) (sy : Strong k y)
+    (p : Plain x l) (q : Plain y r) (e : RMerge l r (a :: w)) (h : Tests k (a :: w) (a :: v)) :
     ∃ l' r' t, Run x l' ∧ Run y r' ∧ t.Sublist v ∧ RMerge l' r' (a :: t) := by
-  obtain ⟨u,pu,iu⟩ := wx p ((h.keep a).sub e.merge.subL)
+  obtain ⟨u,pu,iu⟩ := wx p (h.sub e.merge.subL)
   cases e with
   | right d | both d =>
-    obtain ⟨t,pt,it⟩ := sy q (h.sub d.subR)
+    obtain ⟨t,pt,it⟩ := sy q (h.sub (d.subR.cons_cons _))
     obtain ⟨j,hj,ej⟩ := joinKeep iu it
     exact ⟨_,_,_,pu,pt,hj,ej⟩
 
-theorem strong_of_weak (all : ∀ g, Tags s g → Weak k g) (t : Tags s f) :
+theorem strong_of_weak (all : ∀ g, Tags s g → ReducedWeak k g) (t : Tags s f) :
     Strong k f := by
   induction f with
   | emp => intro a w v p; cases p
@@ -169,13 +194,13 @@ private theorem shrinkTags (h : Tags s f) (d : ¬ Occurs a f) : Tags (s.erase a)
   exact (List.mem_erase_of_ne ne).mpr (h i)
 
 private theorem weakStep (h : ∀ t : Ctx, t.length < s.length → ∀ g, Tags t g →
-    Weak (t.length+1) g) (tg : Tags s f) : Weak (s.length+1) f := by
+    ReducedWeak (t.length+1) g) (tg : Tags s f) : ReducedWeak (s.length+1) f := by
   induction f with
   | emp => intro w v p _; cases p; exact ⟨_,.emp,List.nil_sublist _⟩
   | leaf b =>
     intro w v p h
     cases p
-    exact ⟨_,.leaf,h (by simp) (.refl _)⟩
+    exact ⟨_,.leaf,h (by simp [Reduced]) (by simp) (.refl _)⟩
   | par x y ix iy =>
     intro w v p h
     cases p with
@@ -205,8 +230,11 @@ private theorem weakStep (h : ∀ t : Ctx, t.length < s.length → ∀ g, Tags t
         obtain ⟨_,_,_,g,j',i',e'⟩ := keepRight wu sd p q e he
         exact ⟨_,j.lift (.apply g j' e'),(i'.cons_cons _).trans iv⟩
 
-theorem weak (s : Ctx) (f : F) (tg : Tags s f) : Weak (s.length+1) f := by
+theorem reducedWeak (s : Ctx) (f : F) (tg : Tags s f) : ReducedWeak (s.length+1) f := by
   induction s using (measure (fun s : Ctx => s.length)).wf.induction generalizing f with
   | h s ih => exact weakStep (fun t h => ih t h) tg
+
+theorem weak (s : Ctx) (f : F) (tg : Tags s f) : Weak (s.length+1) f :=
+  fun _ _ p h => reducedWeak s f tg p (fun _ _ m i => h m i)
 
 end Ticket

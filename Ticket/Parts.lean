@@ -53,18 +53,18 @@ theorem Plain.subset (h : Plain f z) (i : F.In s f) : z ⊆ s := by
 
 noncomputable def profile (s w : Ctx) : List Ctx := by
   classical
-  exact (words s (s.length+1)).filter fun t => decide (t.Sublist w)
+  exact (words s (s.length+1)).filter fun t => decide (Reduced t ∧ t.Sublist w)
 
 theorem profile_mem (s w : Ctx) : profile s w ∈ sublists (words s (s.length+1)) :=
   mem_sublists.mpr List.filter_sublist
 
-theorem profile_ext (e : profile s v = profile s w) (i : v ⊆ s) : Ext (s.length+1) v w := by
+theorem profile_tests (e : profile s v = profile s w) (i : v ⊆ s) : Tests (s.length+1) v w := by
   classical
-  intro t m h
+  intro t d m h
   have g : t ∈ profile s v :=
-    List.mem_filter.mpr ⟨mem_words (List.Subset.trans h.subset i) m,decide_eq_true h⟩
+    List.mem_filter.mpr ⟨mem_words (List.Subset.trans h.subset i) m,decide_eq_true ⟨d,h⟩⟩
   rw [e] at g
-  exact of_decide_eq_true (List.mem_filter.mp g).2
+  exact (of_decide_eq_true (List.mem_filter.mp g).2).2
 
 /-- Equal finite sets of profiles give spare readings. -/
 def Spare (f g : F) : Prop :=
@@ -76,7 +76,7 @@ theorem spare_of_profiles (ig : F.In s g)
     Spare f g := by
   intro w pw
   obtain ⟨v,pv,e⟩ := h _ (profile_mem s w) ⟨w,pw,rfl⟩
-  exact weak s g ig.tags pv (profile_ext e (pv.subset ig))
+  exact reducedWeak s g ig.tags pv (profile_tests e (pv.subset ig))
 
 def F.parts : F → List F
   | .emp => []

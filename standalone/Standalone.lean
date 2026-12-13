@@ -175,10 +175,12 @@ theorem Merge.assoc (h : Merge l r z) {u : Ctx} (g : Merge z u w) :
       obtain ⟨_, p, q⟩ := ih e
       exact ⟨_, .both p, .both q⟩
 
-/-- Enumerate every cover by two sublists. The two sublists may overlap. -/
+/-- Enumerate every cover by two sublists. Try assigning a position to
+the right first, so early covers leave more hypotheses for the argument.
+The remaining choices give it to the function alone or to both sides. -/
 def splits : Ctx → List (Ctx × Ctx)
   | [] => [([], [])]
-  | a :: z => (splits z).flatMap fun (l,r) => [(a::l,r),(l,a::r),(a::l,a::r)]
+  | a :: z => (splits z).flatMap fun (l,r) => [(l,a::r),(a::l,r),(a::l,a::r)]
 
 theorem mem_splits : (l,r) ∈ splits z ↔ Merge l r z := by
   constructor
@@ -187,8 +189,8 @@ theorem mem_splits : (l,r) ∈ splits z ↔ Merge l r z := by
     | cons a z ih =>
       simp only [splits, List.mem_flatMap, Prod.exists, List.mem_cons, List.not_mem_nil, or_false]
       rintro ⟨x,y,h,e|e|e⟩ <;> cases e
-      · exact .left (ih h)
       · exact .right (ih h)
+      · exact .left (ih h)
       · exact .both (ih h)
   · intro h
     induction h with
@@ -599,9 +601,11 @@ def F.In (s : Ctx) : F → Prop
   | .par x y => In s x ∧ In s y
   | .node a x y => a ∈ s ∧ In s x ∧ In s y
 
-def F.Valid (n : Nat) (f : F) : Prop :=
+/-- Interpret an application label using the proof predicate P. The
+original proof uses NF. A finite monitor can add its state to the label. -/
+def F.Valid (P : Bool → Ctx → Ty → Nat → Prop) (n : Nat) (f : F) : Prop :=
   ∀ ⦃a x y⦄, Under a x y f → ∀ ⦃l r z⦄, Run x l → Run y r → RMerge l r z →
-    ∃ m, m ≤ n ∧ NF true z a m
+    ∃ m, m ≤ n ∧ P true z a m
 
 variable {a b : Ty} {x y f : F} {l r z s : Ctx} {n m : Nat}
 
@@ -629,27 +633,29 @@ theorem Under.lift {u v : F} (h : Under a x y (.node a u v))
   cases p with
   | node i p q e => exact .node (h.inside i) p q e
 
-theorem F.Valid.grow (h : F.Valid n f) (le : n ≤ m) : F.Valid m f := by
+variable {P : Bool → Ctx → Ty → Nat → Prop}
+
+theorem F.Valid.grow (h : F.Valid P n f) (le : n ≤ m) : F.Valid P m f := by
   intro a x y i l r z u v e
   obtain ⟨k, hk, p⟩ := h i u v e
   exact ⟨k, Nat.le_trans hk le, p⟩
 
 /-- Removing the newest variable. The last condition is the lifting property:
 any alternative reading of the remainder can use the same discharge. -/
-structure Rem (s : Ctx) (n : Nat) (f : F) (a : Ty) (z : Ctx) (g : F) : Prop where
+structure Rem (P : Bool → Ctx → Ty → Nat → Prop) (s : Ctx) (n : Nat) (f : F) (a : Ty) (z : Ctx) (g : F) : Prop where
   alphabet : F.In s g
-  valid : F.Valid n g
+  valid : F.Valid P n g
   read : Plain g z
   lift : ∀ {w}, Run g w → Run f (a :: w)
 
-theorem validPar (p : F.Valid n x) (q : F.Valid n y) : F.Valid n (.par x y) := by
+theorem validPar (p : F.Valid P n x) (q : F.Valid P n y) : F.Valid P n (.par x y) := by
   intro a u v i
   cases i with
   | pl h => exact p h
   | pr h => exact q h
 
-theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid n f) :
-    ∃ g, Rem s n f a z g := by
+theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid P n f) :
+    ∃ g, Rem P s n f a z g := by
   generalize ez : a :: z = w at p
   induction p generalizing z with
   | emp => contradiction
@@ -659,8 +665,8 @@ theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid n f) :
   | @par x y l r t u v e ih jh =>
     cases ez
     obtain ⟨sx,sy⟩ := hs
-    have vx : F.Valid n x := fun _ _ _ i => hv (.pl i)
-    have vy : F.Valid n y := fun _ _ _ i => hv (.pr i)
+    have vx : F.Valid P n x := fun _ _ _ i => hv (.pl i)
+    have vy : F.Valid P n y := fun _ _ _ i => hv (.pr i)
     cases e with
     | left d =>
       obtain ⟨g,h⟩ := ih sx vx rfl
@@ -682,8 +688,8 @@ theorem discharge (p : Plain f (a :: z)) (hs : F.In s f) (hv : F.Valid n f) :
   | @node b x y l r t u v e ih jh =>
     cases ez
     obtain ⟨_,sx,sy⟩ := hs
-    have vx : F.Valid n x := fun _ _ _ i => hv (.nl i)
-    have vy : F.Valid n y := fun _ _ _ i => hv (.nr i)
+    have vx : F.Valid P n x := fun _ _ _ i => hv (.nl i)
+    have vy : F.Valid P n y := fun _ _ _ i => hv (.nr i)
     cases e with
     | right d =>
       obtain ⟨g,h⟩ := jh sy vy rfl
@@ -727,14 +733,14 @@ theorem NF.target {k} (h : NF k z a n) (hs : Closed s) (hz : z ⊆ s) (hk : k = 
 
 /-- The flexible language of this witness only produces sequents that have
 proofs at most as large as the given one. -/
-structure Witness (s : Ctx) (k : Bool) (z : Ctx) (a : Ty) (n : Nat) (f : F) : Prop where
+structure Witness (P : Bool → Ctx → Ty → Nat → Prop) (s : Ctx) (k : Bool) (z : Ctx) (a : Ty) (n : Nat) (f : F) : Prop where
   alphabet : F.In s f
-  valid : F.Valid n f
+  valid : F.Valid P n f
   read : Plain f z
-  realize : ∀ ⦃w⦄, Run f w → ∃ m, m ≤ n ∧ NF k w a m
+  realize : ∀ ⦃w⦄, Run f w → ∃ m, m ≤ n ∧ P k w a m
 
 theorem NF.witness {k} (h : NF k z a n) (hs : Closed s) (hz : z ⊆ s) (ha : a ∈ s) :
-    ∃ f, Witness s k z a n f := by
+    ∃ f, Witness NF s k z a n f := by
   induction h with
   | var =>
     refine ⟨.leaf _, ha, (by intro _ _ _ i; cases i), .leaf, ?_⟩
@@ -745,7 +751,7 @@ theorem NF.witness {k} (h : NF k z a n) (hs : Closed s) (hz : z ⊆ s) (ha : a �
     have hf := p.target hs hl rfl
     obtain ⟨x,wx⟩ := ih hl hf
     obtain ⟨y,wy⟩ := jh hr (hs hf).1
-    have v : F.Valid (n+m+1) (.node b x y) := by
+    have v : F.Valid NF (n+m+1) (.node b x y) := by
       intro c u v i
       cases i with
       | nl i => exact wx.valid.grow (by omega) i
@@ -777,7 +783,7 @@ end Ticket
 
 /- Ticket/Fit.lean -/
 
-/-! Finite information for unmatched roots. If every subsequence of length
+/-! Finite information for unmatched roots. If every reduced subsequence of length
 at most k survives in a new word, then a plain reading over at most k - 1
 application labels can still be read flexibly on some subword. -/
 namespace Ticket
@@ -811,34 +817,56 @@ def Ext (k : Nat) (w v : Ctx) : Prop :=
 
 variable {k : Nat} {a b : Ty} {l r z s w v : Ctx} {x y f : F}
 
-theorem Ext.sub (h : Ext k w v) (i : z.Sublist w) : Ext k z v :=
-  fun _ m t => h m (t.trans i)
+/-- Adjacent letters must differ in the *test*, even if its source
+contains long constant runs. -/
+def Reduced : Ctx → Prop
+  | [] => True
+  | a :: w => w.head? ≠ some a ∧ Reduced w
 
-theorem Ext.keep (h : Ext k w v) (a : Ty) : Ext k (a :: w) (a :: v) := by
-  intro t m e
-  cases e with
-  | cons _ i => exact (h m i).cons _
-  | cons_cons _ i => exact (h (by simp at m; omega) i).cons_cons _
+def Tests (k : Nat) (w v : Ctx) : Prop :=
+  ∀ ⦃t : Ctx⦄, Reduced t → t.length ≤ k → t.Sublist w → t.Sublist v
 
-/-- At the first occurrence of a, all the required shorter tails still fit. -/
-theorem Ext.first (h : Ext (k+1) (a :: w) v) :
-    ∃ t, (a :: t).Sublist v ∧ Ext k w t := by
-  have g : ∀ t : Ctx, t.length ≤ k → t.Sublist w → (a :: t).Sublist v :=
-    fun t m i => h (by simpa using m) (i.cons_cons a)
+theorem Tests.sub (h : Tests k w v) (i : z.Sublist w) : Tests k z v :=
+  fun _ d m t => h d m (t.trans i)
+
+/-- The first occurrence may be reused. A test starting with the same
+letter already has its own first letter. Prefix only the other tests. -/
+theorem Tests.first (h : Tests (k+1) (a :: w) v) :
+    ∃ t, (a :: t).Sublist v ∧ Tests k (a :: w) (a :: t) := by
+  have g : ∀ t : Ctx, Reduced t → t.length ≤ k → t.Sublist (a :: w) →
+      ∃ u, (a :: u).Sublist v ∧ t.Sublist (a :: u) := by
+    intro t d m i
+    by_cases eq : t.head? = some a
+    · cases t with
+      | nil => cases eq
+      | cons b t =>
+        have e : b = a := Option.some.inj eq
+        subst b
+        exact ⟨t,h d (Nat.le_succ_of_le m) i,.refl _⟩
+    · have r : t.Sublist w := by
+        cases i with
+        | cons _ i => exact i
+        | cons_cons _ _ => exact (eq rfl).elim
+      exact ⟨t,h ⟨eq,d⟩ (Nat.succ_le_succ m) (r.cons_cons _),(List.Sublist.refl _).cons _⟩
   clear h
   induction v with
-  | nil => cases g [] (Nat.zero_le _) (List.nil_sublist _)
+  | nil => obtain ⟨_,i,_⟩ := g [] trivial (Nat.zero_le _) (List.nil_sublist _); cases i
   | cons b v ih =>
     by_cases e : a = b
     · subst b
-      exact ⟨v, .refl _, fun t m i => (g t m i).of_cons_cons⟩
-    · have g' : ∀ t : Ctx, t.length ≤ k → t.Sublist w → (a :: t).Sublist v := by
-        intro t m i
-        cases g t m i with
-        | cons _ q => exact q
+      refine ⟨v,.refl _,?_⟩
+      intro t d m i
+      obtain ⟨_,p,q⟩ := g t d m i
+      exact q.trans p
+    · have g' : ∀ t : Ctx, Reduced t → t.length ≤ k → t.Sublist (a :: w) →
+          ∃ u, (a :: u).Sublist v ∧ t.Sublist (a :: u) := by
+        intro t d m i
+        obtain ⟨u,p,q⟩ := g t d m i
+        cases p with
+        | cons _ p => exact ⟨u,p,q⟩
         | cons_cons => contradiction
-      obtain ⟨u, hu, he⟩ := ih g'
-      exact ⟨u, hu.cons _, he⟩
+      obtain ⟨u,hu,he⟩ := ih g'
+      exact ⟨u,hu.cons _,he⟩
 
 def Tags (s : Ctx) (f : F) : Prop := ∀ ⦃a x y⦄, Under a x y f → a ∈ s
 
@@ -854,8 +882,11 @@ theorem F.In.tags (h : F.In s f) : Tags s f := by
 def Weak (k : Nat) (f : F) : Prop :=
   ∀ ⦃w v⦄, Plain f w → Ext k w v → ∃ u, Run f u ∧ u.Sublist v
 
+def ReducedWeak (k : Nat) (f : F) : Prop :=
+  ∀ ⦃w v⦄, Plain f w → Tests k w v → ∃ u, Run f u ∧ u.Sublist v
+
 def Strong (k : Nat) (f : F) : Prop :=
-  ∀ ⦃a w v⦄, Plain f (a :: w) → Ext k w v → ∃ u, Run f (a :: u) ∧ u.Sublist v
+  ∀ ⦃a w v⦄, Plain f (a :: w) → Tests k (a :: w) (a :: v) → ∃ u, Run f (a :: u) ∧ u.Sublist v
 
 private theorem joinKeep {u : Ctx} (i : u.Sublist (a :: v))
     (j : r.Sublist v) :
@@ -868,17 +899,17 @@ private theorem joinKeep {u : Ctx} (i : u.Sublist (a :: v))
     obtain ⟨_,h,g⟩ := Merge.union i j
     exact ⟨_,g,.both h⟩
 
-private theorem keepRight (wx : Weak k x) (sy : Strong k y)
-    (p : Plain x l) (q : Plain y r) (e : RMerge l r (a :: w)) (h : Ext k w v) :
+private theorem keepRight (wx : ReducedWeak k x) (sy : Strong k y)
+    (p : Plain x l) (q : Plain y r) (e : RMerge l r (a :: w)) (h : Tests k (a :: w) (a :: v)) :
     ∃ l' r' t, Run x l' ∧ Run y r' ∧ t.Sublist v ∧ RMerge l' r' (a :: t) := by
-  obtain ⟨u,pu,iu⟩ := wx p ((h.keep a).sub e.merge.subL)
+  obtain ⟨u,pu,iu⟩ := wx p (h.sub e.merge.subL)
   cases e with
   | right d | both d =>
-    obtain ⟨t,pt,it⟩ := sy q (h.sub d.subR)
+    obtain ⟨t,pt,it⟩ := sy q (h.sub (d.subR.cons_cons _))
     obtain ⟨j,hj,ej⟩ := joinKeep iu it
     exact ⟨_,_,_,pu,pt,hj,ej⟩
 
-theorem strong_of_weak (all : ∀ g, Tags s g → Weak k g) (t : Tags s f) :
+theorem strong_of_weak (all : ∀ g, Tags s g → ReducedWeak k g) (t : Tags s f) :
     Strong k f := by
   induction f with
   | emp => intro a w v p; cases p
@@ -946,13 +977,13 @@ private theorem shrinkTags (h : Tags s f) (d : ¬ Occurs a f) : Tags (s.erase a)
   exact (List.mem_erase_of_ne ne).mpr (h i)
 
 private theorem weakStep (h : ∀ t : Ctx, t.length < s.length → ∀ g, Tags t g →
-    Weak (t.length+1) g) (tg : Tags s f) : Weak (s.length+1) f := by
+    ReducedWeak (t.length+1) g) (tg : Tags s f) : ReducedWeak (s.length+1) f := by
   induction f with
   | emp => intro w v p _; cases p; exact ⟨_,.emp,List.nil_sublist _⟩
   | leaf b =>
     intro w v p h
     cases p
-    exact ⟨_,.leaf,h (by simp) (.refl _)⟩
+    exact ⟨_,.leaf,h (by simp [Reduced]) (by simp) (.refl _)⟩
   | par x y ix iy =>
     intro w v p h
     cases p with
@@ -982,9 +1013,12 @@ private theorem weakStep (h : ∀ t : Ctx, t.length < s.length → ∀ g, Tags t
         obtain ⟨_,_,_,g,j',i',e'⟩ := keepRight wu sd p q e he
         exact ⟨_,j.lift (.apply g j' e'),(i'.cons_cons _).trans iv⟩
 
-theorem weak (s : Ctx) (f : F) (tg : Tags s f) : Weak (s.length+1) f := by
+theorem reducedWeak (s : Ctx) (f : F) (tg : Tags s f) : ReducedWeak (s.length+1) f := by
   induction s using (measure (fun s : Ctx => s.length)).wf.induction generalizing f with
   | h s ih => exact weakStep (fun t h => ih t h) tg
+
+theorem weak (s : Ctx) (f : F) (tg : Tags s f) : Weak (s.length+1) f :=
+  fun _ _ p h => reducedWeak s f tg p (fun _ _ m i => h m i)
 
 end Ticket
 
@@ -1043,18 +1077,18 @@ theorem Plain.subset (h : Plain f z) (i : F.In s f) : z ⊆ s := by
 
 noncomputable def profile (s w : Ctx) : List Ctx := by
   classical
-  exact (words s (s.length+1)).filter fun t => decide (t.Sublist w)
+  exact (words s (s.length+1)).filter fun t => decide (Reduced t ∧ t.Sublist w)
 
 theorem profile_mem (s w : Ctx) : profile s w ∈ sublists (words s (s.length+1)) :=
   mem_sublists.mpr List.filter_sublist
 
-theorem profile_ext (e : profile s v = profile s w) (i : v ⊆ s) : Ext (s.length+1) v w := by
+theorem profile_tests (e : profile s v = profile s w) (i : v ⊆ s) : Tests (s.length+1) v w := by
   classical
-  intro t m h
+  intro t d m h
   have g : t ∈ profile s v :=
-    List.mem_filter.mpr ⟨mem_words (List.Subset.trans h.subset i) m,decide_eq_true h⟩
+    List.mem_filter.mpr ⟨mem_words (List.Subset.trans h.subset i) m,decide_eq_true ⟨d,h⟩⟩
   rw [e] at g
-  exact of_decide_eq_true (List.mem_filter.mp g).2
+  exact (of_decide_eq_true (List.mem_filter.mp g).2).2
 
 /-- Equal finite sets of profiles give spare readings. -/
 def Spare (f g : F) : Prop :=
@@ -1066,7 +1100,7 @@ theorem spare_of_profiles (ig : F.In s g)
     Spare f g := by
   intro w pw
   obtain ⟨v,pv,e⟩ := h _ (profile_mem s w) ⟨w,pw,rfl⟩
-  exact weak s g ig.tags pv (profile_ext e (pv.subset ig))
+  exact reducedWeak s g ig.tags pv (profile_tests e (pv.subset ig))
 
 def F.parts : F → List F
   | .emp => []
@@ -2080,6 +2114,191 @@ theorem key_node (i : a ∈ s) (h : key s ws x = key s ws f) (j : key s ws y = k
 
 end Ticket
 
+/- Ticket/Short.lean -/
+
+/-! Contraction of neighbouring equal letters. For short words one chain
+with distinct application labels realizes exactly the unavoidable readings. -/
+namespace Ticket
+
+inductive Squeeze : Ctx → Ctx → Prop where
+  | nil : Squeeze [] []
+  | keep {a w v} : Squeeze w v → Squeeze (a :: w) (a :: v)
+  | share {a w v} : Squeeze w (a :: v) → Squeeze (a :: w) (a :: v)
+
+variable {a b : Ty} {l r z w v x y s : Ctx} {f : F}
+
+theorem Squeeze.refl (w : Ctx) : Squeeze w w := by
+  induction w with
+  | nil => exact .nil
+  | cons _ _ ih => exact .keep ih
+
+theorem Squeeze.head (p : Squeeze w v) : w.head? = v.head? := by cases p <;> rfl
+
+private theorem Squeeze.drop (p : Squeeze w (a :: a :: v)) : Squeeze w (a :: v) := by
+  induction w with
+  | nil => cases p
+  | cons _ _ ih =>
+    cases p with
+    | keep h => exact .share h
+    | share h => exact .share (ih h)
+
+/-- Consume a matching pair unless the source run must be shortened first. -/
+def squeezes : Ctx → Ctx → Bool
+  | [], v => v.isEmpty
+  | _ :: _, [] => false
+  | a :: w, b :: v =>
+    a == b && (if w.head? == some a && v.head? != some a
+      then squeezes w (b :: v) else squeezes w v)
+
+theorem squeezes_iff : squeezes w v = true ↔ Squeeze w v := by
+  induction w generalizing v with
+  | nil =>
+    cases v with
+    | nil => exact ⟨fun _ => .nil, fun _ => rfl⟩
+    | cons => constructor <;> intro h <;> cases h
+  | cons a w ih =>
+    cases v with
+    | nil => constructor <;> intro h <;> cases h
+    | cons b v =>
+      simp only [squeezes,Bool.and_eq_true,beq_iff_eq]
+      constructor
+      · rintro ⟨rfl,h⟩
+        split at h
+        · exact .share (ih.mp h)
+        · exact .keep (ih.mp h)
+      · intro p
+        cases p with
+        | keep h =>
+          refine ⟨rfl,?_⟩
+          simp [h.head, ih, h]
+        | share h =>
+          refine ⟨rfl,?_⟩
+          by_cases e : v.head? = some a
+          · have eq : ∃ u, v = a :: u := by
+              cases v with
+              | nil => cases e
+              | cons b v => exact ⟨v, by rw [show b = a from Option.some.inj e]⟩
+            obtain ⟨u,rfl⟩ := eq
+            simpa using ih.mpr h.drop
+          · simp [h.head,e,ih,h]
+
+private theorem addR (d : Merge x y (a :: v)) (i : Squeeze l x) (j : Squeeze r y) :
+    ∃ u t, RMerge u t (a :: v) ∧ Squeeze l u ∧ Squeeze (a :: r) t := by
+  cases d with
+  | left h => exact ⟨_,_,.both h,i,.keep j⟩
+  | right h => exact ⟨_,_,.right h,i,.share j⟩
+  | both h => exact ⟨_,_,.both h,i,.share j⟩
+
+private theorem addBoth (d : Merge x y (a :: v)) (i : Squeeze l x) (j : Squeeze r y) :
+    ∃ u t, RMerge u t (a :: v) ∧ Squeeze (a :: l) u ∧ Squeeze (a :: r) t := by
+  cases d with
+  | left h => exact ⟨_,_,.both h,.share i,.keep j⟩
+  | right h => exact ⟨_,_,.both h,.keep i,.share j⟩
+  | both h => exact ⟨_,_,.both h,.share i,.share j⟩
+
+theorem Merge.squeeze (e : Merge l r w) (p : Squeeze w v) :
+    ∃ x y, Merge x y v ∧ Squeeze l x ∧ Squeeze r y := by
+  induction p generalizing l r with
+  | nil => cases e; exact ⟨_,_,.nil,.nil,.nil⟩
+  | keep h ih =>
+    cases e with
+    | left d => obtain ⟨_,_,t,i,j⟩ := ih d; exact ⟨_,_,.left t,.keep i,j⟩
+    | right d => obtain ⟨_,_,t,i,j⟩ := ih d; exact ⟨_,_,.right t,i,.keep j⟩
+    | both d => obtain ⟨_,_,t,i,j⟩ := ih d; exact ⟨_,_,.both t,.keep i,.keep j⟩
+  | share h ih =>
+    cases e with
+    | left d =>
+      obtain ⟨_,_,t,i,j⟩ := ih d
+      obtain ⟨_,_,u,g,k⟩ := addR t.swap j i
+      exact ⟨_,_,u.merge.swap,k,g⟩
+    | right d =>
+      obtain ⟨_,_,t,i,j⟩ := ih d
+      obtain ⟨_,_,u,g,k⟩ := addR t i j
+      exact ⟨_,_,u.merge,g,k⟩
+    | both d =>
+      obtain ⟨_,_,t,i,j⟩ := ih d
+      obtain ⟨_,_,u,g,k⟩ := addBoth t i j
+      exact ⟨_,_,u.merge,g,k⟩
+
+theorem RMerge.squeeze (e : RMerge l r w) (p : Squeeze w v) :
+    ∃ x y, RMerge x y v ∧ Squeeze l x ∧ Squeeze r y := by
+  cases p with
+  | nil => cases e; exact ⟨_,_,.nil,.nil,.nil⟩
+  | keep h =>
+    cases e with
+    | right d => obtain ⟨_,_,t,i,j⟩ := d.squeeze h; exact ⟨_,_,.right t,i,.keep j⟩
+    | both d => obtain ⟨_,_,t,i,j⟩ := d.squeeze h; exact ⟨_,_,.both t,.keep i,.keep j⟩
+  | share h =>
+    cases e with
+    | right d => obtain ⟨_,_,t,i,j⟩ := d.squeeze h; exact addR t i j
+    | both d => obtain ⟨_,_,t,i,j⟩ := d.squeeze h; exact addBoth t i j
+
+theorem Plain.squeeze (e : Plain f w) (p : Squeeze w v) : Plain f v := by
+  induction e generalizing v with
+  | emp => cases p; exact .emp
+  | leaf => cases p with
+    | keep h => cases h; exact .leaf
+    | share h => cases h
+  | par _ _ d i j =>
+    obtain ⟨_,_,u,g,k⟩ := d.squeeze p
+    exact .par (i g) (j k) u
+  | node _ _ d i j =>
+    obtain ⟨_,_,u,g,k⟩ := d.squeeze p
+    exact .node (i g) (j k) u
+
+theorem Run.squeeze (e : Run f w) (p : Squeeze w v) : Run f v := by
+  induction e generalizing v with
+  | emp => cases p; exact .emp
+  | leaf => cases p with
+    | keep h => cases h; exact .leaf
+    | share h => cases h
+  | par _ _ d i j =>
+    obtain ⟨_,_,u,g,k⟩ := d.squeeze p
+    exact .par (i g) (j k) u
+  | node c _ _ d i j =>
+    obtain ⟨_,_,u,g,k⟩ := d.squeeze p
+    exact .node c (i g) (j k) u
+
+/-- The right leaf fixes the next letter. A jump is impossible because
+each label occurs at most once on the chain. -/
+theorem exactChain (ts : Ctx) (nd : ts.Nodup) (sub : ts ⊆ s) (hw : w ⊆ s)
+    (n : w.length ≤ ts.length + 1) :
+    ∃ f, F.In s f ∧ Tags ts f ∧ Plain f w ∧ ∀ v, Run f v → Squeeze w v := by
+  induction w generalizing ts with
+  | nil =>
+    exact ⟨.emp,trivial,(by intro _ _ _ h; cases h),.emp,by intro _ h; cases h; exact .nil⟩
+  | cons a w ih =>
+    obtain ⟨ha,ht⟩ := List.cons_subset.mp hw
+    cases w with
+    | nil =>
+      exact ⟨.leaf a,ha,(by intro _ _ _ h; cases h),.leaf,by intro _ h; cases h; exact .keep .nil⟩
+    | cons b w =>
+      cases ts with
+      | nil => simp at n
+      | cons c ts =>
+        obtain ⟨nc,nt⟩ := List.nodup_cons.mp nd
+        obtain ⟨hc,st⟩ := List.cons_subset.mp sub
+        obtain ⟨g,ig,tg,pg,rg⟩ := ih ts nt st ht (by simpa using n)
+        refine ⟨.node c g (.leaf a),⟨hc,ig,ha⟩,?_,.node pg .leaf (.right (Merge.empty _)),?_⟩
+        · intro d u v e
+          cases e with
+          | here => exact List.mem_cons_self
+          | nl h => exact List.mem_cons_of_mem _ (tg h)
+          | nr h => cases h
+        · intro v h
+          cases h with
+          | node u pl pr d =>
+            cases u with
+            | nl j => exact (nc (tg j)).elim
+            | nr j => cases j
+            | here =>
+              cases pr
+              cases d with
+              | right h => rw [← h.nilR]; exact .keep (rg _ pl)
+              | both h => rw [← h.nilR]; exact .share (rg _ pl)
+
+end Ticket
+
 /- Ticket/DecideForest.lean -/
 
 /-! Decide whether some finite forest separates one plain reading from the
@@ -2231,15 +2450,247 @@ theorem scatter_in (i : w ⊆ s) : F.In s (scatter w) := by
     obtain ⟨u,v⟩ := List.cons_subset.mp i
     exact ⟨u,ih v⟩
 
+theorem solution_avoids (u : Solution s w ws) : ∀ v ∈ ws, ¬ Squeeze w v := by
+  obtain ⟨_,_,p,d⟩ := u
+  exact fun v i c => d v i (p.squeeze c).run
+
+theorem distinct_tags (s : Ctx) : s.eraseDups.Nodup := by
+  induction s using (measure (fun t : Ctx => t.length)).wf.induction with
+  | h s ih =>
+    cases s with
+    | nil => simp
+    | cons a t =>
+      rw [List.eraseDups_cons,List.nodup_cons]
+      exact ⟨by simp, ih _ (Nat.lt_succ_of_le (List.length_filter_le _ _))⟩
+
+/-- At most one distinct application label per gap in the word suffices. -/
+theorem short_solution (hw : w ⊆ s) (n : w.length ≤ s.eraseDups.length + 1) :
+    Solution s w ws ↔ ∀ v ∈ ws, ¬ Squeeze w v := by
+  refine ⟨solution_avoids,fun h => ?_⟩
+  obtain ⟨f,i,_,p,e⟩ := exactChain s.eraseDups (distinct_tags s)
+    (fun {_} j => List.mem_eraseDups.mp j) hw n
+  exact ⟨f,i,p,fun v j g => h v j (e v g)⟩
+
+theorem scatter_plain (w : Ctx) : Plain (scatter w) w := by
+  induction w with
+  | nil => exact .emp
+  | cons a w ih => exact .par .leaf ih (.left (Merge.empty _).swap)
+
+/-- Never build a table for a short context. The negative shortcut also
+works for long contexts. With no forbidden word, scatter always suffices. -/
 def feasible (s w : Ctx) (ws : List Ctx) : Decidable (Solution s w ws) :=
-  if h : w ∈ ws then isFalse (by rintro ⟨_,_,p,u⟩; exact u w h p.run)
-  else if i : ∀ a ∈ w, a ∈ s then
-    if q : separates w ws (scatter w) = true then
-      isTrue (solved (scatter_in (fun {_} e => i _ e)) q)
-    else saturate s w ws [] (by simp [Inside]) (by simp)
+  if i : ∀ a ∈ w, a ∈ s then
+    have hw : w ⊆ s := fun {_} e => i _ e
+    if d : ws.any (squeezes w) then
+      isFalse (by
+        obtain ⟨v,h,e⟩ := List.any_eq_true.mp d
+        exact fun u => solution_avoids u v h (squeezes_iff.mp e))
+    else if n : w.length ≤ s.eraseDups.length + 1 then
+      isTrue ((short_solution hw n).mpr fun v h c =>
+        d (List.any_eq_true.mpr ⟨v,h,squeezes_iff.mpr c⟩))
+    else if q : ws.any ((scatter w).test .flex) then
+      saturate s w ws [] (by simp [Inside]) (by simp)
+    else
+      isTrue ⟨_,scatter_in hw,scatter_plain w,fun _ h c =>
+        q (List.any_eq_true.mpr ⟨_,h,F.run_iff.mpr c⟩)⟩
   else isFalse (by rintro ⟨_,j,p,_⟩; exact i (fun _ t => p.subset j t))
 
 end Ticket
+
+/- Ticket/Transfer.lean -/
+
+/-! A converse for the reduced subsequence test. It characterizes transfer
+to a subword, a different question from reading the whole target exactly. -/
+namespace Ticket
+
+variable {w v ts : Ctx}
+
+/-- Every forest on this palette that reads w plainly can read
+some subsequence of v flexibly. Only application labels are restricted. -/
+def Transfers (ts w v : Ctx) : Prop :=
+  ∀ f, Tags ts f → Plain f w → ∃ u, Run f u ∧ u.Sublist v
+
+theorem Reduced.rigid (d : Reduced w) (e : Squeeze w v) : w = v := by
+  induction e with
+  | nil => rfl
+  | keep _ ih => rw [ih d.2]
+  | share e _ => exact (d.1 e.head).elim
+
+theorem scatter_tags (ts w : Ctx) : Tags ts (scatter w) := by
+  induction w with
+  | nil => intro _ _ _ h; cases h
+  | cons a w ih =>
+    intro _ _ _ h
+    cases h with
+    | pl i => cases i
+    | pr i => exact ih i
+
+theorem transfer_iff (nd : ts.Nodup) :
+    Transfers ts w v ↔ Tests (ts.length+1) w v := by
+  constructor
+  · intro h t d m j
+    have hw : t ⊆ ts ++ w := fun {_} i => List.mem_append.mpr (.inr (j.subset i))
+    obtain ⟨g,_,tg,p,e⟩ := exactChain ts nd
+      (fun {_} i => List.mem_append.mpr (.inl i)) hw m
+    have T : Tags ts (.par (scatter w) g) := by
+      intro _ _ _ i
+      cases i with
+      | pl k => exact scatter_tags _ _ k
+      | pr k => exact tg k
+    obtain ⟨u,r,b⟩ := h _ T (.par (scatter_plain w) p (Merge.absorb j))
+    cases r with
+    | par _ q c => rw [d.rigid (e _ q)]; exact c.subR.trans b
+  · intro h f tg p
+    exact reducedWeak ts f tg p h
+
+/-- Forbid a finite family of words and all their subsequences. A single
+forest then suffices exactly when each word misses some reduced test. -/
+theorem solution_domain_iff {s w : Ctx} {ws : List Ctx} (nd : s.Nodup) (hw : w ⊆ s) :
+    Solution s w (domain ws) ↔ ∀ v ∈ ws, ¬ Tests (s.length+1) w v := by
+  constructor
+  · rintro ⟨f,i,p,h⟩ v j t
+    obtain ⟨_,r,g⟩ := reducedWeak s f i.tags p t
+    exact h _ (domain_down (domain_mem j) g) r
+  · induction ws with
+    | nil =>
+      exact fun _ => ⟨_,scatter_in hw,scatter_plain w,by simp [domain]⟩
+    | cons v ws ih =>
+      intro h
+      obtain ⟨f,i,p,e⟩ := ih (fun u j => h u (List.mem_cons_of_mem v j))
+      have missing : ∃ t : Ctx, Reduced t ∧ t.length ≤ s.length+1 ∧ t.Sublist w ∧
+          ¬ t.Sublist v := by
+        apply Classical.byContradiction
+        intro bad
+        exact h v List.mem_cons_self (fun t d l j => Classical.byContradiction
+          (fun no => bad ⟨t,d,l,j,no⟩))
+      obtain ⟨t,d,l,j,no⟩ := missing
+      obtain ⟨g,k,_,u,r⟩ := exactChain s nd (fun {_} a => a) (j.subset.trans hw) l
+      refine ⟨.par f g,⟨i,k⟩,.par p u (Merge.absorb j),?_⟩
+      intro z a b
+      cases b with
+      | par x y m =>
+        obtain ⟨v',hv',hz⟩ := List.mem_flatMap.mp a
+        have sub := mem_sublists.mp hz
+        rcases List.mem_cons.mp hv' with rfl|hv'
+        · apply no
+          rw [d.rigid (r _ y)]
+          exact m.subR.trans sub
+        · exact e _ (domain_down (domain_mem hv') (m.subL.trans sub)) x
+
+end Ticket
+
+/- Ticket/Sharp.lean -/
+
+/-! A uniform lower bound. Two letters suffice even if we require equality
+of the full subsequence profiles up to the proposed smaller cutoff. -/
+namespace Ticket.Sharp
+
+def alt : Ty → Ty → Nat → Ctx
+  | a, _, 0 => [a]
+  | a, b, n+1 => a :: alt b a n
+
+def pairs : Ty → Ty → Nat → Ctx
+  | _, _, 0 => []
+  | a, b, n+1 => b :: a :: pairs b a n
+
+theorem alt_length (a b : Ty) (n : Nat) : (alt a b n).length = n+1 := by
+  induction n generalizing a b with
+  | zero => rfl
+  | succ n ih => simp [alt,ih]
+
+theorem alt_reduced (a b : Ty) (n : Nat) (hne : a ≠ b) : Reduced (alt a b n) := by
+  induction n generalizing a b with
+  | zero => simp [alt,Reduced]
+  | succ n ih =>
+    rw [alt,Reduced]
+    exact ⟨by cases n <;> simpa [alt] using hne.symm, ih b a hne.symm⟩
+
+theorem binary (a b : Ty) (n : Nat) :
+    alt a b n ⊆ [a,b] ∧ pairs a b n ⊆ [a,b] := by
+  induction n generalizing a b with
+  | zero => simp [alt,pairs]
+  | succ n ih =>
+    have sub : [b,a] ⊆ [a,b] := by simp
+    obtain ⟨l,r⟩ := ih b a
+    rw [alt,pairs]
+    exact ⟨List.cons_subset.mpr ⟨by simp,l.trans sub⟩,
+      List.cons_subset.mpr ⟨by simp,List.cons_subset.mpr ⟨by simp,r.trans sub⟩⟩⟩
+
+/-- Use at most one letter per pair. -/
+theorem any_binary (a b : Ty) (n : Nat) {t : Ctx}
+    (len : t.length ≤ n) (h : t ⊆ [a,b]) : t.Sublist (pairs a b n) := by
+  induction n generalizing a b t with
+  | zero => simp at len; subst t; exact List.nil_sublist _
+  | succ n ih =>
+    cases t with
+    | nil => exact List.nil_sublist _
+    | cons x t =>
+      obtain ⟨hx,ht⟩ := List.cons_subset.mp h
+      have q := ih b a (t := t) (by simpa using len) (ht.trans (by simp))
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at hx
+      rw [pairs]
+      rcases hx with e|e <;> subst x
+      · exact .cons b (.cons_cons a q)
+      · exact .cons_cons b (q.cons a)
+
+theorem no_alt (a b : Ty) (n : Nat) (hne : a ≠ b) :
+    ¬ (alt a b n).Sublist (pairs a b n) := by
+  induction n generalizing a b with
+  | zero => intro h; cases h
+  | succ n ih =>
+    rw [alt,pairs]
+    intro h
+    cases h with
+    | cons _ h => exact ih b a hne.symm h.of_cons_cons
+    | cons_cons => contradiction
+
+theorem sharp_profiles {ts : Ctx} (nd : ts.Nodup) {a b : Ty} (hne : a ≠ b) :
+    ∃ w v : Ctx, w ⊆ [a,b] ∧ v ⊆ [a,b] ∧ Ext ts.length w v ∧ Ext ts.length v w ∧
+      ¬ Transfers ts w v := by
+  let v := pairs a b ts.length
+  let t := alt a b ts.length
+  obtain ⟨ht,hv⟩ := binary a b ts.length
+  have hw : v ++ t ⊆ [a,b] := by
+    intro x h
+    exact (List.mem_append.mp h).elim (fun i => hv i) (fun i => ht i)
+  refine ⟨v ++ t,v,hw,hv,?_,?_,?_⟩
+  · intro u l j
+    exact any_binary a b _ l (j.subset.trans hw)
+  · intro u _ j
+    exact j.trans (List.sublist_append_left _ _)
+  · intro h
+    exact no_alt a b _ hne ((transfer_iff nd).mp h (alt_reduced a b _ hne)
+      (Nat.le_of_eq (alt_length a b _)) (List.sublist_append_right v t))
+
+theorem sharp (n : Nat) : ∃ ts : Ctx, ts.Nodup ∧ ts.length = n ∧
+    ∃ f, Tags ts f ∧ ¬ Weak n f := by
+  let ts := (List.range n).map Ty.atom
+  have nd : ts.Nodup := List.pairwise_map.mpr
+    (List.Pairwise.imp (fun e r => e (Ty.atom.inj r)) List.nodup_range)
+  have ln : ts.length = n := by simp [ts]
+  obtain ⟨_,_,_,_,ew,_,noTr⟩ := sharp_profiles nd (a := .atom 0) (b := .atom 1) (by decide)
+  rw [ln] at ew
+  refine ⟨ts,nd,ln,Classical.byContradiction fun bad => noTr ?_⟩
+  intro f tf pf
+  have wf : Weak n f := Classical.byContradiction (fun nf => bad ⟨f,tf,nf⟩)
+  exact wf pf ew
+
+/-- The shortcut for exact separation can fail at the very next
+length, even for a family closed under taking subsequences. -/
+theorem short_limit {s : Ctx} (nd : s.Nodup) {a b : Ty} (ne : a ≠ b) (ab : [a,b] ⊆ s) :
+    ∃ w v : Ctx, w ⊆ s ∧ w.length = s.length + 2 ∧ v ⊆ s ∧
+      (∀ z ∈ domain [v], ¬ Squeeze w z) ∧ ¬ Solution s w (domain [v]) := by
+  obtain ⟨hw,hv⟩ := binary a b (s.length+1)
+  refine ⟨_,_,hw.trans ab,alt_length a b (s.length+1),hv.trans ab,?_,?_⟩
+  · intro z j c
+    obtain ⟨_,h,i⟩ := List.mem_flatMap.mp j
+    cases List.mem_singleton.mp h
+    exact no_alt _ _ _ ne (((alt_reduced _ _ _ ne).rigid c) ▸ mem_sublists.mp i)
+  · intro e
+    exact (solution_domain_iff nd (hw.trans ab)).mp e _ List.mem_cons_self
+      (fun _ _ l j => any_binary _ _ _ l (j.subset.trans hw))
+
+end Ticket.Sharp
 
 /- Ticket/Rules.lean -/
 
@@ -2603,6 +3054,1004 @@ theorem acceptZ (a c d : Ty) : decideTicket (Z a c d) = true := complete (provZ 
 
 end Ticket.Examples
 
+/- Ticket/Steps.lean -/
+
+/-! Exact size bookkeeping for certificate extraction. Each permitted rule
+contributes one node, including the change from neutral to normal mode. -/
+namespace Ticket
+variable {q p t : Goal} {n m : Nat} {s : Ctx}
+
+theorem rule_zero (h : [] ∈ rules q) :
+    ∃ a, q = ⟨true,[a],a⟩ := by
+  obtain ⟨k,z,b⟩ := q
+  cases k with
+  | false => cases b <;> simp [rules] at h
+  | true =>
+    rcases rule_neutral.mp h with ⟨rfl,_⟩|⟨_,_,_,_,_,e⟩
+    · exact ⟨_,rfl⟩
+    · cases e
+
+theorem rule_one (h : [p] ∈ rules q) :
+    (∃ z a, q = ⟨false,z,a⟩ ∧ p = ⟨true,z,a⟩) ∨
+    (∃ z a b, q = ⟨false,z,a ⟶ b⟩ ∧ p = ⟨false,a :: z,b⟩) := by
+  obtain ⟨k,z,b⟩ := q
+  cases k with
+  | true =>
+    rcases rule_neutral.mp h with ⟨_,e⟩|⟨_,_,_,_,_,e⟩ <;> cases e
+  | false =>
+    cases b with
+    | atom => simp [rules] at h; exact .inl ⟨_,_,rfl,h⟩
+    | arr =>
+      simp [rules] at h
+      rcases h with h|h
+      · exact .inr ⟨_,_,_,rfl,h⟩
+      · exact .inl ⟨_,_,rfl,h⟩
+
+theorem rule_two (h : [p,t] ∈ rules q) :
+    ∃ l r z a b, q = ⟨true,z,b⟩ ∧ p = ⟨true,l,a ⟶ b⟩ ∧
+      t = ⟨false,r,a⟩ ∧ RMerge l r z := by
+  obtain ⟨k,z,b⟩ := q
+  cases k with
+  | false => cases b <;> simp [rules] at h
+  | true =>
+    rcases rule_neutral.mp h with ⟨_,e⟩|⟨l,r,e,a,_,h⟩
+    · cases e
+    · cases h; exact ⟨_,_,_,_,_,rfl,rfl,rfl,e⟩
+
+theorem rule_var (a : Ty) : [] ∈ rules ⟨true,[a],a⟩ :=
+  rule_neutral.mpr (.inl ⟨rfl,rfl⟩)
+
+theorem rule_neu (z : Ctx) (a : Ty) :
+    [⟨true,z,a⟩] ∈ rules ⟨false,z,a⟩ := by cases a <;> simp [rules]
+
+theorem rule_lam (z : Ctx) (a b : Ty) :
+    [⟨false,a :: z,b⟩] ∈ rules ⟨false,z,a ⟶ b⟩ := by simp [rules]
+
+theorem rule_app {a b l r z} (f : NF true l (a ⟶ b) n) (e : RMerge l r z) :
+    [⟨true,l,a ⟶ b⟩,⟨false,r,a⟩] ∈ rules ⟨true,z,b⟩ :=
+  rule_neutral.mpr (.inr ⟨_,_,e,_,f.domain,rfl⟩)
+
+/-- One step of a proof with a given size. The predicate on the
+premises includes the alphabet invariant needed for recursion. -/
+inductive Step (r : Goal → List (List Goal)) (P : Goal → Nat → Prop) (q : Goal) : Nat → Prop where
+  | zero : [] ∈ r q → Step r P q 1
+  | one {p : Goal} {n : Nat} : [p] ∈ r q → P p n → Step r P q (n+1)
+  | two {p t : Goal} {n m : Nat} : [p,t] ∈ r q → P p n → P t m → Step r P q (n+m+1)
+
+theorem Goal.step (h : q.proof n) (cs : Closed s) (o : q.ok s) :
+    Step rules (fun p m => p.ok s ∧ p.proof m) q n := by
+  obtain ⟨k,z,t⟩ := q
+  obtain ⟨hz,ht⟩ := o
+  simp only [Goal.proof] at h
+  cases h with
+  | var => exact .zero (rule_var _)
+  | neu p => exact .one (rule_neu _ _) ⟨⟨hz,ht⟩,p⟩
+  | lam p =>
+    obtain ⟨a,b⟩ := cs ht
+    exact .one (rule_lam _ _ _) ⟨⟨List.cons_subset.mpr ⟨a,hz⟩,b⟩,p⟩
+  | app p u e =>
+    have l := List.Subset.trans e.merge.subL.subset hz
+    have r := List.Subset.trans e.merge.subR.subset hz
+    have f := p.target cs l rfl
+    exact .two (rule_app p e) ⟨⟨l,f⟩,p⟩ ⟨⟨r,(cs f).1⟩,u⟩
+
+end Ticket
+
+/- Ticket/Best.lean -/
+
+/-! Minimum-size certificates for the finite normal-goal search.
+
+The certificate type is deliberately independent of `NF`.  A certificate
+records only its root goal and the rule instance used at each node.  The
+`best` function evaluates the finite rule list and keeps the least-size
+successful certificate.  Its well-founded recursion is the same relation
+used by `search`.
+-/
+namespace Ticket
+
+inductive Cert where
+  | zero (q : Goal)
+  | one (q : Goal) (p : Cert)
+  | two (q : Goal) (p r : Cert)
+  deriving Repr
+
+namespace Cert
+
+def root : Cert → Goal
+  | .zero q => q
+  | .one q _ => q
+  | .two q _ _ => q
+
+def nodes : Cert → Nat
+  | .zero _ => 1
+  | .one _ p => p.nodes + 1
+  | .two _ p q => p.nodes + q.nodes + 1
+
+def check (r : Goal → List (List Goal)) : Cert → Bool
+  | .zero q => [] ∈ r q
+  | .one q p => [p.root] ∈ r q && p.check r
+  | .two q p t => [p.root,t.root] ∈ r q && p.check r && t.check r
+
+theorem check_zero (r : Goal → List (List Goal)) (q : Goal) :
+    (Cert.zero q).check r = true ↔ [] ∈ r q := by simp [check]
+
+theorem check_one (r : Goal → List (List Goal)) (q : Goal) (p : Cert) :
+    (Cert.one q p).check r = true ↔ [p.root] ∈ r q ∧ p.check r = true := by
+  simp [check]
+
+theorem check_two (r : Goal → List (List Goal)) (q : Goal) (p t : Cert) :
+    (Cert.two q p t).check r = true ↔
+      [p.root,t.root] ∈ r q ∧ p.check r = true ∧ t.check r = true := by
+  simp [check, and_assoc]
+
+end Cert
+
+def smaller (x y : Option Cert) : Option Cert :=
+  match x, y with
+  | none, z => z
+  | z, none => z
+  | some p, some q => if p.nodes ≤ q.nodes then some p else some q
+
+def pick : List (Option Cert) → Option Cert
+  | [] => none
+  | x :: xs => smaller x (pick xs)
+
+theorem smaller_left_spec (p : Cert) (q : Option Cert) :
+    ∃ u, smaller (some p) q = some u ∧ u.nodes ≤ p.nodes := by
+  cases q with
+  | none => exact ⟨p, by simp [smaller], Nat.le_refl _⟩
+  | some q =>
+    by_cases e : p.nodes ≤ q.nodes
+    · exact ⟨p, by simp [smaller,e], Nat.le_refl _⟩
+    · exact ⟨q, by simp [smaller,e], Nat.le_of_not_ge e⟩
+
+theorem smaller_right_spec (p : Option Cert) (q : Cert) :
+    ∃ u, smaller p (some q) = some u ∧ u.nodes ≤ q.nodes := by
+  cases p with
+  | none => exact ⟨q, by simp [smaller], Nat.le_refl _⟩
+  | some p =>
+    by_cases e : p.nodes ≤ q.nodes
+    · exact ⟨p, by simp [smaller,e], e⟩
+    · exact ⟨q, by simp [smaller,e], Nat.le_refl _⟩
+
+theorem pick_mem {xs : List (Option Cert)} {p : Cert}
+    (h : some p ∈ xs) : ∃ q, pick xs = some q ∧ q.nodes ≤ p.nodes := by
+  induction xs with
+  | nil => cases h
+  | cons x xs ih =>
+    simp only [List.mem_cons] at h
+    rcases h with rfl | h
+    · obtain ⟨u,hu,le⟩ := smaller_left_spec p (pick xs)
+      exact ⟨u, by simpa [pick] using hu, le⟩
+    · obtain ⟨q,hq,le⟩ := ih h
+      obtain ⟨u,hu,le'⟩ := smaller_right_spec x q
+      exact ⟨u, by simpa [pick,hq] using hu, Nat.le_trans le' le⟩
+
+theorem smaller_mem {x y : Option Cert} {q : Cert}
+    (h : smaller x y = some q) : x = some q ∨ y = some q := by
+  cases x with
+  | none =>
+    cases y with
+    | none => simp [smaller] at h
+    | some y => exact .inr (by simpa [smaller] using h)
+  | some x =>
+    cases y with
+    | none => exact .inl (by simpa [smaller] using h)
+    | some y =>
+      by_cases e : x.nodes ≤ y.nodes
+      · exact .inl (by simpa [smaller,e] using h)
+      · exact .inr (by simpa [smaller,e] using h)
+
+theorem pick_mem_of_some {xs : List (Option Cert)} {q : Cert}
+    (h : pick xs = some q) : some q ∈ xs := by
+  induction xs with
+  | nil => cases h
+  | cons x xs ih =>
+    have e := smaller_mem (x := x) (y := pick xs) h
+    rcases e with e|e
+    · exact List.mem_cons.mpr (.inl e.symm)
+    · exact List.mem_cons.mpr (.inr (ih e))
+
+def assemble (q : Goal) (get : Goal → Option Cert) : List Goal → Option Cert
+  | [] => some (.zero q)
+  | [p] => (get p).map (.one q)
+  | [p,t] => (get p).bind fun u => (get t).map (.two q u)
+  | _ => none
+
+theorem assemble_spec {q : Goal} {get : Goal → Option Cert} {ps : List Goal} {c : Cert}
+    (h : assemble q get ps = some c) :
+    (ps = [] ∧ c = .zero q) ∨
+    (∃ p u, ps = [p] ∧ get p = some u ∧ c = .one q u) ∨
+    (∃ p t u v, ps = [p,t] ∧ get p = some u ∧ get t = some v ∧ c = .two q u v) := by
+  cases ps with
+  | nil => simp [assemble] at h; exact .inl ⟨rfl,h.symm⟩
+  | cons p ps =>
+    cases ps with
+    | nil =>
+      cases hp : get p with
+      | none => simp [assemble,hp] at h
+      | some u =>
+        have hc : c = .one q u := Option.some.inj (by simpa [assemble,hp] using h.symm)
+        exact .inr (.inl ⟨p,u,rfl,hp,hc⟩)
+    | cons t ps =>
+      cases ps with
+      | nil =>
+        cases hp : get p with
+        | none => simp [assemble,hp] at h
+        | some u =>
+          cases ht : get t with
+          | none => simp [assemble,hp,ht] at h
+          | some v =>
+            have hc : c = .two q u v :=
+              Option.some.inj (by simpa [assemble,hp,ht] using h.symm)
+            exact .inr (.inr ⟨p,t,u,v,rfl,hp,ht,hc⟩)
+      | cons a ps => simp [assemble] at h
+
+def best (r : Goal → List (List Goal)) (s : Ctx) (h : History) (q : Goal) : Option Cert :=
+  if _a : Allowed s h q then
+    pick ((r q).map (assemble q (fun p => best r s (q :: h) p)))
+  else none
+termination_by (termination s).wrap h
+decreasing_by
+  all_goals
+    change Next s (q :: h) h
+    exact ⟨q,rfl,_a⟩
+
+theorem best_le_candidate {r : Goal → List (List Goal)} {s : Ctx} {h : History} {q : Goal}
+    (ha : Allowed s h q) {ps : List Goal} {t : Cert}
+    (hm : ps ∈ r q)
+    (ht : assemble q (fun p => best r s (q :: h) p) ps = some t) :
+    ∃ c, best r s h q = some c ∧ c.nodes ≤ t.nodes := by
+  rw [best]
+  split
+  · have hc : some t ∈ (r q).map (assemble q (fun p => best r s (q :: h) p)) :=
+      List.mem_map.mpr ⟨ps,hm,ht⟩
+    obtain ⟨c,hc',le⟩ := pick_mem hc
+    exact ⟨c,hc',le⟩
+  · contradiction
+
+theorem best_zero {r : Goal → List (List Goal)} {s : Ctx} {h : History} {q : Goal}
+    (ha : Allowed s h q) (hm : [] ∈ r q) :
+    ∃ c, best r s h q = some c ∧ c.nodes ≤ 1 := by
+  obtain ⟨c,hc,le⟩ :=
+    best_le_candidate (t := .zero q) ha hm (by simp [assemble])
+  exact ⟨c,hc,by simpa [Cert.nodes] using le⟩
+
+theorem best_one {r : Goal → List (List Goal)} {s : Ctx} {h : History} {q p : Goal}
+    (ha : Allowed s h q) (hm : [p] ∈ r q)
+    {u : Cert} (hu : best r s (q :: h) p = some u) :
+    ∃ c, best r s h q = some c ∧ c.nodes ≤ u.nodes + 1 := by
+  obtain ⟨c,hc,le⟩ :=
+    best_le_candidate (t := .one q u) ha hm (by simp [assemble,hu])
+  exact ⟨c,hc,by simpa [Cert.nodes] using le⟩
+
+theorem best_two {r : Goal → List (List Goal)} {s : Ctx} {h : History}
+    {q p t : Goal} (ha : Allowed s h q) (hm : [p,t] ∈ r q)
+    {u v : Cert} (hu : best r s (q :: h) p = some u)
+    (hv : best r s (q :: h) t = some v) :
+    ∃ c, best r s h q = some c ∧ c.nodes ≤ u.nodes + v.nodes + 1 := by
+  obtain ⟨c,hc,le⟩ :=
+    best_le_candidate (t := .two q u v) ha hm (by simp [assemble,hu,hv])
+  exact ⟨c,hc,by simpa [Cert.nodes] using le⟩
+
+theorem best_sound {r : Goal → List (List Goal)} {s : Ctx} {h : History} {q : Goal}
+    {c : Cert} (hb : best r s h q = some c) :
+    c.root = q ∧ c.check r = true := by
+  induction h using (termination s).induction generalizing q c with
+  | h h ih =>
+    rw [best] at hb
+    split at hb <;> rename_i a
+    · have hd : some c ∈ (r q).map (assemble q (fun p => best r s (q :: h) p)) :=
+        pick_mem_of_some hb
+      obtain ⟨ps,hps,he⟩ := List.mem_map.mp hd
+      obtain hz|ho|ht := assemble_spec he
+      · obtain ⟨rfl,rfl⟩ := hz
+        exact ⟨rfl,by simp [Cert.check,hps]⟩
+      · obtain ⟨p,u,rfl,hu,rfl⟩ := ho
+        have cu := ih _ ⟨q,rfl,a⟩ hu
+        exact ⟨rfl,by simp [Cert.check,hps,cu.1,cu.2]⟩
+      · obtain ⟨p,t,u,v,rfl,hu,hv,rfl⟩ := ht
+        have cu := ih _ ⟨q,rfl,a⟩ hu
+        have cv := ih _ ⟨q,rfl,a⟩ hv
+        exact ⟨rfl,by simp [Cert.check,hps,cu.1,cu.2,cv.1,cv.2]⟩
+    · simp at hb
+
+end Ticket
+
+/- Ticket/Minimum.lean -/
+
+/-! The pruning test preserves the size of a smallest proof. We separate
+the induction from the choice of rule set so that state restrictions can
+use exactly the same minimizer. -/
+namespace Ticket
+
+def Higher (P : Goal → Nat → Prop) (h : History) (n : Nat) : Prop :=
+  ∀ p ∈ h, ∀ i, P p i → n < i
+
+theorem best_bound {r : Goal → List (List Goal)} {s : Ctx}
+    (P : Goal → Nat → Prop) (G : Goal → Prop)
+    (permit : ∀ {q n h}, G q → P q n → Higher P h n → Allowed s h q)
+    (split : ∀ {q n}, G q → P q n → Step r (fun p m => G p ∧ P p m) q n)
+    {q n h} (o : G q) (p : P q n) (large : Higher P h n) :
+    ∃ c, best r s h q = some c ∧ c.nodes ≤ n := by
+  induction h using (termination s).induction generalizing q n with
+  | h h ih =>
+    obtain ⟨m,t,lo⟩ := AF.minimum (P q) id ⟨n,p⟩
+    have mn : m ≤ n := lo n p
+    have ok := permit o p large
+    have sub (u : Goal) (i : Nat) (g : G u ∧ P u i) (lt : i < m) :
+        ∃ c, best r s (q :: h) u = some c ∧ c.nodes ≤ i := by
+      refine ih _ ⟨q,rfl,ok⟩ g.1 g.2 ?_
+      intro v j k d
+      rcases List.mem_cons.mp j with rfl|j
+      · exact Nat.lt_of_lt_of_le lt (lo _ d)
+      · exact Nat.lt_trans (Nat.lt_of_lt_of_le lt mn) (large v j k d)
+    cases split o t with
+    | zero a =>
+      obtain ⟨c,e,l⟩ := best_zero ok a
+      exact ⟨c,e,Nat.le_trans l mn⟩
+    | one a b =>
+      obtain ⟨_,e,l⟩ := sub _ _ b (by omega)
+      obtain ⟨c,f,d⟩ := best_one ok a e
+      exact ⟨c,f,by omega⟩
+    | two a b d =>
+      obtain ⟨_,e,l⟩ := sub _ _ b (by omega)
+      obtain ⟨_,f,k⟩ := sub _ _ d (by omega)
+      obtain ⟨c,g,x⟩ := best_two ok a e f
+      exact ⟨c,g,by omega⟩
+
+theorem Cert.normal {c : Cert} (v : c.check rules = true) : c.root.proof c.nodes := by
+  induction c with
+  | zero q =>
+    obtain ⟨_,rfl⟩ := rule_zero ((check_zero _ _).mp v)
+    exact NF.var
+  | one q u ih =>
+    obtain ⟨e,h⟩ := (check_one _ _ _).mp v
+    have f := ih h
+    rcases rule_one e with ⟨_,_,rfl,r⟩|⟨_,_,_,rfl,r⟩ <;> rw [r] at f
+    · exact NF.neu f
+    · exact NF.lam f
+  | two q u t ih jh =>
+    obtain ⟨e,h,k⟩ := (check_two _ _ _ _).mp v
+    obtain ⟨_,_,_,_,_,rfl,r,d,m⟩ := rule_two e
+    have f := ih h
+    have g := jh k
+    rw [r] at f
+    rw [d] at g
+    exact NF.app f g m
+
+def goalOf (a : Ty) : Goal := ⟨false,[],a⟩
+
+def verifyCert (a : Ty) (c : Cert) : Bool :=
+  decide (c.root = goalOf a) && c.check rules
+
+/-- This test uses the local proof rules alone. No search history,
+termination relation or optimization claim is part of the checker. -/
+theorem verifyCert_normal {a : Ty} {c : Cert} (v : verifyCert a c = true) :
+    NF false [] a c.nodes := by
+  simp only [verifyCert, Bool.and_eq_true, decide_eq_true_eq] at v
+  have p := Cert.normal v.2
+  rw [v.1] at p
+  exact p
+
+theorem verifyCert_sound {a : Ty} {c : Cert} (v : verifyCert a c = true) : Prov a :=
+  NF.sound (verifyCert_normal v)
+
+def minimumProof (a : Ty) : Option Cert :=
+  best rules a.subs.eraseDups [] (goalOf a)
+
+theorem Ty.closed_unique (a : Ty) : Closed a.subs.eraseDups := by
+  intro x y h
+  simpa only [List.mem_eraseDups] using a.closed (List.mem_eraseDups.mp h)
+
+theorem root_ok (a : Ty) : (goalOf a).ok a.subs.eraseDups :=
+  ⟨by simp [goalOf],List.mem_eraseDups.mpr a.self_mem⟩
+
+theorem minimumProof_bound {a : Ty} {n : Nat} (p : NF false [] a n) :
+    ∃ c, minimumProof a = some c ∧ c.nodes ≤ n :=
+  best_bound Goal.proof (Goal.ok a.subs.eraseDups)
+    (fun o p h => allowed_of_larger a.closed_unique o p h)
+    (fun o p => Goal.step p a.closed_unique o) (root_ok a) (n := n) (h := []) p
+    (by simp [Higher])
+
+theorem minimumProof_correct {a : Ty} {c : Cert} (e : minimumProof a = some c) :
+    verifyCert a c = true ∧ ∀ n, NF false [] a n → c.nodes ≤ n := by
+  have s := best_sound e
+  refine ⟨by simp [verifyCert,s.1,s.2],?_⟩
+  intro n p
+  obtain ⟨_,d,l⟩ := minimumProof_bound p
+  rw [e] at d
+  cases d
+  exact l
+
+theorem minimumProof_none (a : Ty) : minimumProof a = none ↔ ¬ Prov a := by
+  constructor
+  · intro e p
+    obtain ⟨_,u⟩ := p.normal
+    obtain ⟨_,d,_⟩ := minimumProof_bound u
+    rw [e] at d
+    cases d
+  · intro h
+    cases e : minimumProof a with
+    | none => rfl
+    | some c => exact (h (verifyCert_sound (minimumProof_correct e).1)).elim
+
+end Ticket
+
+/- Ticket/Machine.lean -/
+
+/-! A finite-state restriction on normal proof trees. Transitions see
+the rule, its types and child states. They do not inspect context lists
+or how the proof assigns positions to the two branches. -/
+namespace Ticket
+
+structure Monitor (d : Nat) where
+  var : Ty → Fin d
+  app : Ty → Ty → Fin d → Fin d → Fin d
+  neu : Ty → Fin d → Fin d
+  lam : Ty → Ty → Fin d → Fin d
+  final : Fin d → Bool
+
+namespace Monitor
+variable {d : Nat}
+
+/-- The specification adds exactly one state to each ordinary rule. -/
+inductive Deriv (M : Monitor d) : Bool → Ctx → Ty → Fin d → Nat → Prop where
+  | var {a} : Deriv M true [a] a (M.var a) 1
+  | app {a b l r z i j n m} : Deriv M true l (a ⟶ b) i n → Deriv M false r a j m →
+      RMerge l r z → Deriv M true z b (M.app a b i j) (n+m+1)
+  | neu {z a i n} : Deriv M true z a i n → Deriv M false z a (M.neu a i) (n+1)
+  | lam {z a b i n} : Deriv M false (a :: z) b i n →
+      Deriv M false z (a ⟶ b) (M.lam a b i) (n+1)
+
+variable {M : Monitor d} {k : Bool} {s z : Ctx} {a b : Ty} {i j : Fin d} {n m : Nat}
+
+theorem Deriv.forget (p : M.Deriv k z a i n) : NF k z a n := by
+  induction p with
+  | var => exact .var
+  | neu _ ih => exact .neu ih
+  | lam _ ih => exact .lam ih
+  | app _ _ e f g => exact .app f g e
+
+theorem annotate (M : Monitor d) (p : NF k z a n) : ∃ i, M.Deriv k z a i n := by
+  induction p with
+  | var => exact ⟨_,.var⟩
+  | neu _ ih => obtain ⟨_,t⟩ := ih; exact ⟨_,.neu t⟩
+  | lam _ ih => obtain ⟨_,t⟩ := ih; exact ⟨_,.lam t⟩
+  | app _ _ e f g =>
+    obtain ⟨_,t⟩ := f
+    obtain ⟨_,u⟩ := g
+    exact ⟨_,.app t u e⟩
+
+/-- Reuse the existing alphabet of labels. Marked goals use only codes.
+Actual hypotheses keep their ordinary types, even if a type happens to
+equal a code. No step decodes a leaf or treats a node as a leaf. -/
+def code (a : Ty) (i : Fin d) : Ty := a ⟶ .atom i.val
+
+theorem code_inj (e : code a i = code b j) : a = b ∧ i = j := by
+  simp only [code,Ty.arr.injEq,Ty.atom.injEq] at e
+  exact ⟨e.1,Fin.ext e.2⟩
+
+def mark (q : Goal) (i : Fin d) : Goal := ⟨q.k,q.ctx,code q.ty i⟩
+
+theorem mark_inj {p q : Goal} (e : mark p i = mark q j) : p = q ∧ i = j := by
+  obtain ⟨k,z,a⟩ := p
+  obtain ⟨l,w,b⟩ := q
+  simp only [mark,Goal.mk.injEq] at e
+  obtain ⟨rfl,rfl,r⟩ := e
+  obtain ⟨rfl,rfl⟩ := code_inj r
+  exact ⟨rfl,rfl⟩
+
+def palette (d : Nat) (s : Ctx) : Ctx :=
+  s ++ s.flatMap fun a => (List.finRange d).map (code a)
+
+theorem ordinary_mem (d : Nat) (h : a ∈ s) : a ∈ palette d s :=
+  List.mem_append.mpr (.inl h)
+
+theorem code_mem (h : a ∈ s) (i : Fin d) : code a i ∈ palette d s :=
+  List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨_,h,
+    List.mem_map.mpr ⟨i,by simp,rfl⟩⟩))
+
+def Holds (M : Monitor d) (k : Bool) (z : Ctx) (t : Ty) (n : Nat) : Prop :=
+  ∃ a i, t = code a i ∧ M.Deriv k z a i n
+
+theorem holds_code : M.Holds k z (code a i) n ↔ M.Deriv k z a i n := by
+  constructor
+  · rintro ⟨b,j,e,p⟩
+    obtain ⟨rfl,rfl⟩ := code_inj e
+    exact p
+  · exact fun p => ⟨_,_,rfl,p⟩
+
+/-- Flexible jumps now preserve the exact state of the entire replaced
+subtree. No assumption about monotonicity of transitions is needed. -/
+theorem Deriv.witness (h : M.Deriv k z a i n) (hs : Closed s) (hz : z ⊆ s) (ha : a ∈ s) :
+    ∃ f, Witness M.Holds (palette d s) k z (code a i) n f := by
+  induction h with
+  | var =>
+    refine ⟨.leaf _, ordinary_mem _ ha, (by intro _ _ _ u; cases u), .leaf, ?_⟩
+    intro _ p
+    cases p
+    exact ⟨_,Nat.le_refl _,holds_code.mpr .var⟩
+  | @app a b l r z i j n m p q e ih jh =>
+    have hl := List.Subset.trans e.merge.subL.subset hz
+    have hr := List.Subset.trans e.merge.subR.subset hz
+    have hf := p.forget.target hs hl rfl
+    obtain ⟨x,wx⟩ := ih hl hf
+    obtain ⟨y,wy⟩ := jh hr (hs hf).1
+    have v : F.Valid M.Holds (n+m+1) (.node (code b (M.app a b i j)) x y) := by
+      intro c u v t
+      cases t with
+      | nl t => exact wx.valid.grow (by omega) t
+      | nr t => exact wy.valid.grow (by omega) t
+      | here =>
+        intro _ _ _ rx ry rm
+        obtain ⟨_,hx,px⟩ := wx.realize rx
+        obtain ⟨_,hy,py⟩ := wy.realize ry
+        exact ⟨_,by omega,holds_code.mpr (.app (holds_code.mp px) (holds_code.mp py) rm)⟩
+    refine ⟨.node (code b (M.app a b i j)) x y,⟨code_mem ha _,wx.alphabet,wy.alphabet⟩,v,.node wx.read wy.read e,?_⟩
+    intro _ rw
+    cases rw with | node t rx ry rm => exact v t rx ry rm
+  | neu _ ih =>
+    obtain ⟨x,hx⟩ := ih hz ha
+    refine ⟨_,hx.alphabet,hx.valid.grow (by omega),hx.read,?_⟩
+    intro _ rw
+    obtain ⟨_,hm,q⟩ := hx.realize rw
+    exact ⟨_,Nat.succ_le_succ hm,holds_code.mpr (.neu (holds_code.mp q))⟩
+  | lam _ ih =>
+    obtain ⟨hx,hy⟩ := hs ha
+    obtain ⟨f,hf⟩ := ih (List.cons_subset.mpr ⟨hx,hz⟩) hy
+    obtain ⟨g,hg⟩ := discharge hf.read hf.alphabet hf.valid
+    refine ⟨_,hg.alphabet,hg.valid.grow (by omega),hg.read,?_⟩
+    intro _ rw
+    obtain ⟨_,hm,q⟩ := hf.realize (hg.lift rw)
+    exact ⟨_,Nat.succ_le_succ hm,holds_code.mpr (.lam (holds_code.mp q))⟩
+
+end Monitor
+end Ticket
+
+/- Ticket/Transitions.lean -/
+
+/-! Product of the normal proof rules with a finite bottom-up monitor.
+Only the result type is marked. Contexts and variable order are unchanged. -/
+namespace Ticket.Monitor
+
+variable {d : Nat} {M : Monitor d} {q p t : Goal} {i j u : Fin d}
+  {n m : Nat} {ps xs : List Goal}
+
+def up (M : Monitor d) (q p : Goal) (j : Fin d) : Fin d :=
+  match p.k, q.ty with
+  | true, _ => M.neu q.ty j
+  | false, .arr a b => M.lam a b j
+  | _, _ => M.neu q.ty j
+
+def stamp (M : Monitor d) (q : Goal) : List Goal → List (Fin d × List Goal)
+  | [] => [(M.var q.ty,[])]
+  | [p] => (List.finRange d).map fun j => (M.up q p j,[mark p j])
+  | [p,t] => (List.finRange d).flatMap fun j => (List.finRange d).map fun u =>
+      (M.app t.ty q.ty j u,[mark p j,mark t u])
+  | _ => []
+
+def moves (M : Monitor d) (v : Goal) : List (List Goal) :=
+  match v.ty with
+  | .arr a (.atom n) =>
+    let q := Goal.mk v.k v.ctx a
+    ((rules q).flatMap (M.stamp q)).filterMap fun (i,ps) =>
+      if i.val = n then some ps else none
+  | _ => []
+
+theorem moves_iff : xs ∈ M.moves (mark q i) ↔ ∃ ps ∈ rules q, (i,xs) ∈ M.stamp q ps := by
+  obtain ⟨k,z,a⟩ := q
+  simp only [moves,mark,code,List.mem_filterMap,Prod.exists,List.mem_flatMap]
+  constructor
+  · rintro ⟨j,ys,⟨ps,h,e⟩,t⟩
+    split at t
+    · rename_i v
+      have f := Fin.ext v
+      subst j
+      cases t
+      exact ⟨_,h,e⟩
+    · cases t
+  · rintro ⟨ps,h,e⟩
+    exact ⟨i,xs,⟨_,h,e⟩,by simp⟩
+
+theorem stamp_one (p : Goal) (i : Fin d) :
+    (M.up q p i,[mark p i]) ∈ M.stamp q [p] :=
+  List.mem_map.mpr ⟨i,by simp,rfl⟩
+
+theorem stamp_two (p t : Goal) (i j : Fin d) :
+    (M.app t.ty q.ty i j,[mark p i,mark t j]) ∈ M.stamp q [p,t] :=
+  List.mem_flatMap.mpr ⟨i,by simp,List.mem_map.mpr ⟨j,by simp,rfl⟩⟩
+
+theorem stamp_cases (h : (i,xs) ∈ M.stamp q ps) :
+    (ps = [] ∧ i = M.var q.ty ∧ xs = []) ∨
+    (∃ p j, ps = [p] ∧ i = M.up q p j ∧ xs = [mark p j]) ∨
+    (∃ p t j u, ps = [p,t] ∧ i = M.app t.ty q.ty j u ∧ xs = [mark p j,mark t u]) := by
+  match ps with
+  | [] =>
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp h)
+    exact .inl ⟨rfl,rfl,rfl⟩
+  | [p] =>
+    obtain ⟨j,_,e⟩ := List.mem_map.mp h
+    cases e
+    exact .inr (.inl ⟨p,j,rfl,rfl,rfl⟩)
+  | [p,t] =>
+    obtain ⟨j,_,h⟩ := List.mem_flatMap.mp h
+    obtain ⟨u,_,e⟩ := List.mem_map.mp h
+    cases e
+    exact .inr (.inr ⟨p,t,j,u,rfl,rfl,rfl⟩)
+  | _ :: _ :: _ :: _ => cases h
+
+theorem checked {c : Cert} (ok : c.check M.moves = true) (r : c.root = mark q i) :
+    M.Deriv q.k q.ctx q.ty i c.nodes := by
+  induction c generalizing q i with
+  | zero v =>
+    change v = _ at r
+    subst v
+    obtain ⟨ps,h,e⟩ := moves_iff.mp ((Cert.check_zero _ _).mp ok)
+    rcases stamp_cases e with ⟨rfl,rfl,_⟩|⟨_,_,_,_,w⟩|⟨_,_,_,_,_,_,w⟩
+    · obtain ⟨a,rfl⟩ := rule_zero h
+      exact .var
+    · cases w
+    · cases w
+  | one v c ih =>
+    change v = _ at r
+    subst v
+    obtain ⟨m,u⟩ := (Cert.check_one _ _ _).mp ok
+    obtain ⟨ps,h,e⟩ := moves_iff.mp m
+    rcases stamp_cases e with ⟨_,_,w⟩|⟨p,j,rfl,rfl,w⟩|⟨_,_,_,_,_,_,w⟩
+    · cases w
+    · have s := ih u (List.cons.inj w).1
+      rcases rule_one h with ⟨_,_,rfl,rfl⟩|⟨_,_,_,rfl,rfl⟩
+      · exact .neu s
+      · exact .lam s
+    · simp at w
+  | two v c b ih jh =>
+    change v = _ at r
+    subst v
+    obtain ⟨m,u,t⟩ := (Cert.check_two _ _ _ _).mp ok
+    obtain ⟨ps,h,e⟩ := moves_iff.mp m
+    rcases stamp_cases e with ⟨_,_,w⟩|⟨_,_,_,_,w⟩|⟨p,y,j,k,rfl,rfl,w⟩
+    · cases w
+    · simp at w
+    · have a := ih u (List.cons.inj w).1
+      have g := jh t (List.cons.inj (List.cons.inj w).2).1
+      obtain ⟨_,_,_,_,_,rfl,rfl,rfl,d⟩ := rule_two h
+      exact .app a g d
+
+end Ticket.Monitor
+
+/- Ticket/Constrained.lean -/
+
+/-! Decision and minimum certificates for finite-state constraints. -/
+namespace Ticket.Monitor
+variable {d : Nat} {M : Monitor d} {q p : Goal} {s : Ctx} {n : Nat} {i : Fin d}
+
+def Meaning (M : Monitor d) (v : Goal) (n : Nat) : Prop :=
+  M.Holds v.k v.ctx v.ty n
+
+def Good (d : Nat) (s : Ctx) (v : Goal) : Prop :=
+  ∃ q, ∃ i : Fin d, v = mark q i ∧ q.ok s
+
+theorem meaning_mark :
+    M.Meaning (mark q i) n ↔ M.Deriv q.k q.ctx q.ty i n := holds_code
+
+theorem permit {h : History} (cs : Closed s) (g : Good d s p) (t : M.Meaning p n)
+    (large : Higher M.Meaning h n) : Allowed (palette d s) h p := by
+  obtain ⟨q,i,rfl,hz,ha⟩ := g
+  obtain ⟨f,w⟩ := (meaning_mark.mp t).witness cs hz ha
+  refine ⟨code_mem ha i,f,w.alphabet,w.read,?_⟩
+  intro z j e
+  obtain ⟨r,m,k,rfl⟩ := forbidden_iff.mp j
+  obtain ⟨l,le,u⟩ := w.realize e
+  have k₁ : r.k = q.k := congrArg Prod.fst k
+  have k₂ : r.ty = code q.ty i := congrArg Prod.snd k
+  exact Nat.not_lt_of_ge le (large r m l (by unfold Meaning; rw [k₁,k₂]; exact u))
+
+private theorem premise (o : q.ok s) (t : M.Deriv q.k q.ctx q.ty i n) :
+    Good d s (mark q i) ∧ M.Meaning (mark q i) n :=
+  ⟨⟨q,i,rfl,o⟩,meaning_mark.mpr t⟩
+
+theorem step (cs : Closed s) (g : Good d s p) (t : M.Meaning p n) :
+    Step M.moves (fun q m => Good d s q ∧ M.Meaning q m) p n := by
+  obtain ⟨⟨k,z,b⟩,i,rfl,hz,ha⟩ := g
+  have u := meaning_mark.mp t
+  simp only at u hz ha
+  cases u with
+  | var => exact .zero (moves_iff.mpr ⟨_,rule_var _,List.mem_singleton.mpr rfl⟩)
+  | @neu z a i n h =>
+    exact .one (moves_iff.mpr ⟨_,rule_neu z b,stamp_one _ i⟩)
+      (premise (q := ⟨true,z,b⟩) ⟨hz,ha⟩ h)
+  | @lam z a b i n h =>
+    have part := cs ha
+    exact .one (moves_iff.mpr ⟨_,rule_lam z a b,stamp_one _ i⟩)
+      (premise (q := ⟨false,a :: z,b⟩)
+        ⟨List.cons_subset.mpr ⟨part.1,hz⟩,part.2⟩ h)
+  | @app a b l r z i j n m f x e =>
+    have hl := List.Subset.trans e.merge.subL.subset hz
+    have hr := List.Subset.trans e.merge.subR.subset hz
+    have hf := f.forget.target cs hl rfl
+    exact .two (moves_iff.mpr ⟨_,rule_app f.forget e,stamp_two _ _ i j⟩)
+      (premise (q := ⟨true,l,a ⟶ b⟩) ⟨hl,hf⟩ f)
+      (premise (q := ⟨false,r,a⟩) ⟨hr,(cs hf).1⟩ x)
+
+def atState (M : Monitor d) (a : Ty) (i : Fin d) : Option Cert :=
+  best M.moves (palette d a.subs.eraseDups) [] (mark (goalOf a) i)
+
+/-- Evaluate every accepting root state. Refusing a nonminimal state
+would be unsound because the constraint may exclude all small proofs. -/
+def synth (M : Monitor d) (a : Ty) : Option Cert :=
+  pick (((List.finRange d).filter M.final).map (M.atState a))
+
+def Accepts (M : Monitor d) (a : Ty) (n : Nat) : Prop :=
+  ∃ i, M.final i = true ∧ M.Deriv false [] a i n
+
+def decideConstrained (M : Monitor d) (a : Ty) : Bool := (M.synth a).isSome
+
+def verify (M : Monitor d) (a : Ty) (c : Cert) : Bool :=
+  c.check M.moves &&
+    (List.finRange d).any fun i => M.final i && decide (c.root = mark (goalOf a) i)
+
+variable {c : Cert} {a : Ty}
+
+theorem verify_sound (v : M.verify a c = true) : M.Accepts a c.nodes := by
+  simp only [verify,Bool.and_eq_true,List.any_eq_true,decide_eq_true_eq] at v
+  obtain ⟨u,i,_,f,r⟩ := v
+  exact ⟨i,f,checked u r⟩
+
+theorem synth_bound (t : M.Accepts a n) : ∃ c, M.synth a = some c ∧ c.nodes ≤ n := by
+  obtain ⟨i,f,hi⟩ := t
+  have h : Good d a.subs.eraseDups (mark (goalOf a) i) := ⟨_,_,rfl,root_ok a⟩
+  obtain ⟨c,e,le⟩ := best_bound M.Meaning (Good d a.subs.eraseDups)
+    (permit a.closed_unique) (step a.closed_unique) h
+    ((meaning_mark (M := M) (q := goalOf a) (i := i) (n := n)).mpr hi) (h := []) (by simp [Higher])
+  have k : some c ∈ ((List.finRange d).filter M.final).map (M.atState a) :=
+    List.mem_map.mpr ⟨i,List.mem_filter.mpr ⟨by simp,f⟩,e⟩
+  obtain ⟨u,r,l⟩ := pick_mem k
+  exact ⟨u,r,Nat.le_trans l le⟩
+
+theorem synth_correct (e : M.synth a = some c) :
+    M.verify a c = true ∧ ∀ n, M.Accepts a n → c.nodes ≤ n := by
+  unfold synth at e
+  obtain ⟨i,f,h⟩ := List.mem_map.mp (pick_mem_of_some e)
+  obtain ⟨r,v⟩ := best_sound h
+  constructor
+  · exact Bool.and_eq_true_iff.mpr ⟨v,List.any_eq_true.mpr
+      ⟨i,(List.mem_filter.mp f).1,Bool.and_eq_true_iff.mpr
+        ⟨(List.mem_filter.mp f).2,decide_eq_true r⟩⟩⟩
+  · intro n t
+    obtain ⟨u,d,l⟩ := synth_bound t
+    unfold synth at d
+    rw [e] at d
+    cases d
+    exact l
+
+theorem decision_iff (M : Monitor d) (a : Ty) :
+    M.decideConstrained a = true ↔ ∃ n, M.Accepts a n := by
+  unfold decideConstrained
+  constructor
+  · intro h
+    obtain ⟨c,e⟩ := Option.isSome_iff_exists.mp h
+    exact ⟨_,verify_sound (synth_correct e).1⟩
+  · rintro ⟨n,t⟩
+    obtain ⟨c,e,_⟩ := synth_bound t
+    exact Option.isSome_iff_exists.mpr ⟨c,e⟩
+
+theorem accepted_provable (h : M.decideConstrained a = true) : Prov a := by
+  obtain ⟨_,_,_,t⟩ := (decision_iff M a).mp h
+  exact NF.sound t.forget
+
+theorem unrestricted (f : ∀ i, M.final i = true) (a : Ty) :
+    M.decideConstrained a = true ↔ Prov a := by
+  refine ⟨accepted_provable,fun p => (decision_iff M a).mpr ?_⟩
+  obtain ⟨n,t⟩ := p.normal
+  obtain ⟨i,u⟩ := annotate M t
+  exact ⟨n,i,f i,u⟩
+
+end Ticket.Monitor
+
+/- Ticket/Constraints.lean -/
+
+/-! Read the constraint directly on ordinary certificates. This connects
+the product construction to a specification with no marked types. -/
+namespace Ticket.Monitor
+variable {d : Nat} {M : Monitor d} {k : Bool} {z : Ctx} {a : Ty} {i : Fin d} {n : Nat}
+
+def eval (M : Monitor d) : Cert → Fin d
+  | .zero q => M.var q.ty
+  | .one q t => M.up q t.root (M.eval t)
+  | .two q u v => M.app v.root.ty q.ty (M.eval u) (M.eval v)
+
+theorem eval_deriv (M : Monitor d) {c : Cert} (v : c.check rules = true) :
+    M.Deriv c.root.k c.root.ctx c.root.ty (M.eval c) c.nodes := by
+  induction c with
+  | zero q =>
+    obtain ⟨_,rfl⟩ := rule_zero ((Cert.check_zero _ _).mp v)
+    exact .var
+  | one q u ih =>
+    obtain ⟨e,h⟩ := (Cert.check_one _ _ _).mp v
+    have f := ih h
+    rw [eval]
+    rcases rule_one e with ⟨_,_,rfl,r⟩|⟨_,_,_,rfl,r⟩ <;> rw [r] at f ⊢
+    · exact .neu f
+    · exact .lam f
+  | two q u t ih jh =>
+    obtain ⟨e,h,g⟩ := (Cert.check_two _ _ _ _).mp v
+    obtain ⟨_,_,_,_,_,rfl,r,w,m⟩ := rule_two e
+    have f := ih h
+    have x := jh g
+    rw [r] at f
+    rw [eval]
+    rw [w] at x ⊢
+    exact .app f x m
+
+theorem Deriv.certificate (p : M.Deriv k z a i n) :
+    ∃ c : Cert, c.root = ⟨k,z,a⟩ ∧ c.check rules = true ∧ M.eval c = i ∧ c.nodes = n := by
+  induction p with
+  | var =>
+    exact ⟨.zero _,rfl,(Cert.check_zero _ _).mpr (rule_var _),rfl,rfl⟩
+  | @neu z a i n _ ih =>
+    obtain ⟨t,r,v,e,l⟩ := ih
+    refine ⟨.one ⟨false,z,a⟩ t,rfl,(Cert.check_one _ _ _).mpr
+      ⟨by rw [r]; exact rule_neu _ _,v⟩,?_,by simp [Cert.nodes,l]⟩
+    rw [eval,r,e]; rfl
+  | @lam z a b i n _ ih =>
+    obtain ⟨t,r,v,e,l⟩ := ih
+    refine ⟨.one ⟨false,z,a ⟶ b⟩ t,rfl,(Cert.check_one _ _ _).mpr
+      ⟨by rw [r]; exact rule_lam _ _ _,v⟩,?_,by simp [Cert.nodes,l]⟩
+    rw [eval,r,e]; rfl
+  | @app a b l r z i j n m f _ merge ih jh =>
+    obtain ⟨t,rt,vt,et,lt⟩ := ih
+    obtain ⟨u,ru,vu,eu,lu⟩ := jh
+    refine ⟨.two ⟨true,z,b⟩ t u,rfl,(Cert.check_two _ _ _ _).mpr
+      ⟨by rw [rt,ru]; exact rule_app f.forget merge,vt,vu⟩,?_,by simp [Cert.nodes,lt,lu]⟩
+    rw [eval,ru,et,eu]
+
+theorem accepts_iff : M.Accepts a n ↔
+    ∃ c : Cert, verifyCert a c = true ∧ M.final (M.eval c) = true ∧ c.nodes = n := by
+  constructor
+  · rintro ⟨_,f,p⟩
+    obtain ⟨c,r,v,e,l⟩ := p.certificate
+    exact ⟨c,by simp [verifyCert,goalOf,r,v],by rw [e]; exact f,l⟩
+  · rintro ⟨c,v,f,rfl⟩
+    simp only [verifyCert,Bool.and_eq_true,decide_eq_true_eq] at v
+    have h := M.eval_deriv v.2
+    rw [v.1] at h
+    exact ⟨_,f,h⟩
+
+theorem certificate_iff (M : Monitor d) (a : Ty) :
+    M.decideConstrained a = true ↔
+      ∃ c : Cert, verifyCert a c = true ∧ M.final (M.eval c) = true := by
+  rw [decision_iff]
+  constructor
+  · rintro ⟨_,h⟩
+    obtain ⟨c,v,f,_⟩ := accepts_iff.mp h
+    exact ⟨c,v,f⟩
+  · rintro ⟨c,v,f⟩
+    exact ⟨_,accepts_iff.mpr ⟨c,v,f,rfl⟩⟩
+
+/-- Count applications, saturating at the requested threshold. -/
+def atLeast (b : Nat) : Monitor (b+1) where
+  var := fun _ => ⟨0,Nat.zero_lt_succ _⟩
+  neu := fun _ i => i
+  lam := fun _ _ i => i
+  app := fun _ _ i j => ⟨min b (i.val+j.val+1), Nat.lt_succ_of_le (Nat.min_le_left _ _)⟩
+  final := fun i => i.val == b
+
+def applications : Cert → Nat
+  | .zero _ => 0
+  | .one _ t => applications t
+  | .two _ u v => applications u + applications v + 1
+
+theorem eval_atLeast (b : Nat) (c : Cert) :
+    ((atLeast b).eval c).val = min b (applications c) := by
+  induction c with
+  | zero => simp [atLeast,eval,applications]
+  | one q t ih =>
+    rw [eval,applications]
+    unfold up
+    split <;> exact ih
+  | two q u v ih jh =>
+    rw [eval,applications]
+    change min b (((atLeast b).eval u).val + ((atLeast b).eval v).val + 1) = _
+    rw [ih,jh]
+    omega
+
+theorem atLeast_iff (b : Nat) (a : Ty) :
+    (atLeast b).decideConstrained a = true ↔
+      ∃ c : Cert, verifyCert a c = true ∧ b ≤ applications c := by
+  rw [certificate_iff]
+  apply exists_congr
+  intro c
+  apply and_congr_right
+  intro _
+  change (((atLeast b).eval c).val == b) = true ↔ _
+  rw [beq_iff_eq,eval_atLeast]
+  omega
+
+end Ticket.Monitor
+
+/- Ticket/Family.lean -/
+
+/-! A family with a fixed type and an unbounded minimum as the
+application threshold increases. -/
+namespace Ticket.Monitor
+
+def iterator (p : Nat) : Ty :=
+  let f := Ty.atom p ⟶ Ty.atom p
+  f ⟶ f
+
+variable {b p n : Nat} {k : Bool} {z : Ctx} {a : Ty} {i : Fin (b+1)}
+
+/-- One application contributes its own node, an argument variable and
+a change of mode. There may also be abstraction nodes. -/
+theorem cost (u : (atLeast b).Deriv k z a i n) :
+    3 * i.val + (if k then 1 else 2) ≤ n := by
+  induction u with
+  | var => simp [atLeast]
+  | neu _ h => simp [atLeast] at * <;> omega
+  | lam _ h => simp [atLeast] at * <;> omega
+  | app _ _ _ l r => simp [atLeast] at * <;> omega
+
+theorem iterator_cost (h : (atLeast b).Accepts (iterator p) n) :
+    (if b = 0 then 3 else 3*b+4) ≤ n := by
+  obtain ⟨i,f,t⟩ := h
+  have e : i.val = b := by simpa [atLeast] using f
+  unfold iterator at t
+  cases t with
+  | neu u => obtain ⟨_,m,_⟩ := u.forget.head rfl; cases m
+  | lam u =>
+    cases u with
+    | lam v =>
+      have l := cost v
+      simp [atLeast] at e l
+      split <;> omega
+    | neu v =>
+      cases v with
+      | var => simp [atLeast] at e; split <;> omega
+      | app fn _ r =>
+        obtain ⟨x,m,w⟩ := fn.forget.head rfl
+        have g := r.merge.subL.subset m
+        simp only [List.mem_singleton] at g
+        subst x
+        simp [Ty.spine] at w
+
+/-- The body f^(n+1) x. The first application uses distinct inputs.
+Each further application shares f across both children. -/
+private theorem iterate_body (p b n : Nat) :
+    ∃ i : Fin (b+1), i.val = min b (n+1) ∧
+      (atLeast b).Deriv false [.atom p, .atom p ⟶ .atom p] (.atom p) i (3*(n+1)+2) := by
+  induction n with
+  | zero =>
+    refine ⟨_,?_,.neu (.app (n := 1) (m := 2) .var (.neu .var) (.right (.left .nil)))⟩
+    rfl
+  | succ n ih =>
+    obtain ⟨i,e,u⟩ := ih
+    rw [show 3 * (n.succ + 1) + 2 = (1 + (3 * (n+1) + 2) + 1) + 1 by omega]
+    refine ⟨_,?_,.neu (.app .var u (.right (.both .nil)))⟩
+    simp only [atLeast]
+    omega
+
+theorem iterator_attained (p b : Nat) :
+    (atLeast b).Accepts (iterator p) (if b = 0 then 3 else 3*b+4) := by
+  cases b with
+  | zero =>
+    refine ⟨_,?_,.lam (.neu .var)⟩
+    rfl
+  | succ b =>
+    obtain ⟨i,e,u⟩ := iterate_body p (b+1) b
+    rw [if_neg (Nat.succ_ne_zero _)]
+    refine ⟨_,?_,.lam (.lam u)⟩
+    simpa [atLeast] using e
+
+theorem iterator_minimum (p b : Nat) :
+    ∃ c, (atLeast b).synth (iterator p) = some c ∧
+      c.nodes = (if b = 0 then 3 else 3*b+4) := by
+  obtain ⟨c,e,h⟩ := synth_bound (iterator_attained p b)
+  have l := iterator_cost (verify_sound (synth_correct e).1)
+  exact ⟨c,e,Nat.le_antisymm h l⟩
+
+end Ticket.Monitor
+
 /- Ticket.lean -/
 
 
@@ -2644,3 +4093,61 @@ example (a : Ty) : decideTicket a = true ↔ ∃ t : CL, Has t a := combinators_
 #print axioms Ticket.Examples.noDiscard
 #print axioms Ticket.Examples.provZ
 #print axioms Ticket.Examples.acceptZ
+
+/-! Follow-up claims, stated without using the implementation of search. -/
+example (s w : Ctx) (ws : List Ctx) (i : w ⊆ s) (n : w.length ≤ s.eraseDups.length + 1) :
+    Solution s w ws ↔ ∀ v ∈ ws, ¬ Squeeze w v := short_solution i n
+example (ts w v : Ctx) (d : ts.Nodup) :
+    Transfers ts w v ↔ Tests (ts.length + 1) w v := transfer_iff d
+example (m : Nat) : ∃ ts : Ctx, ts.Nodup ∧ ts.length = m ∧ ∃ f, Tags ts f ∧ ¬ Weak m f :=
+  Sharp.sharp m
+example (s w : Ctx) (ws : List Ctx) (nd : s.Nodup) (hw : w ⊆ s) :
+    Solution s w (domain ws) ↔ ∀ v ∈ ws, ¬ Tests (s.length+1) w v := solution_domain_iff nd hw
+example (s : Ctx) (nd : s.Nodup) (a b : Ty) (ne : a ≠ b) (ab : [a,b] ⊆ s) :
+    ∃ w v : Ctx, w ⊆ s ∧ w.length = s.length + 2 ∧ v ⊆ s ∧
+      (∀ z ∈ domain [v], ¬ Squeeze w z) ∧ ¬ Solution s w (domain [v]) :=
+  Sharp.short_limit nd ne ab
+example (a : Ty) (c : Cert) (e : minimumProof a = some c) :
+    NF false [] a c.nodes ∧ ∀ n, NF false [] a n → c.nodes ≤ n :=
+  ⟨verifyCert_normal (minimumProof_correct e).1, (minimumProof_correct e).2⟩
+example (a : Ty) : minimumProof a = none ↔ ¬ Prov a := minimumProof_none a
+example (d : Nat) (M : Monitor d) (a : Ty) :
+    M.decideConstrained a = true ↔
+      ∃ c, verifyCert a c = true ∧ M.final (M.eval c) = true := M.certificate_iff a
+example (d : Nat) (M : Monitor d) (a : Ty) (c : Cert) (e : M.synth a = some c) :
+    M.verify a c = true ∧ ∀ n, M.Accepts a n → c.nodes ≤ n := Monitor.synth_correct e
+example (b : Nat) (a : Ty) :
+    (Monitor.atLeast b).decideConstrained a = true ↔
+      ∃ c, verifyCert a c = true ∧ b ≤ Monitor.applications c := Monitor.atLeast_iff b a
+example (p b : Nat) :
+    ∃ c, (Monitor.atLeast b).synth ((Ty.atom p ⟶ .atom p) ⟶ Ty.atom p ⟶ .atom p) = some c ∧
+      c.nodes = (if b = 0 then 3 else 3*b+4) := Monitor.iterator_minimum p b
+
+#print axioms Ticket.squeezes_iff
+#print axioms Ticket.exactChain
+#print axioms Ticket.short_solution
+#print axioms Ticket.reducedWeak
+#print axioms Ticket.transfer_iff
+#print axioms Ticket.Sharp.sharp_profiles
+#print axioms Ticket.Sharp.sharp
+#print axioms Ticket.solution_domain_iff
+#print axioms Ticket.Sharp.short_limit
+#print axioms Ticket.Cert.normal
+#print axioms Ticket.verifyCert_sound
+#print axioms Ticket.best
+#print axioms Ticket.best_sound
+#print axioms Ticket.best_bound
+#print axioms Ticket.minimumProof
+#print axioms Ticket.minimumProof_correct
+#print axioms Ticket.minimumProof_none
+#print axioms Ticket.Monitor.Deriv.forget
+#print axioms Ticket.Monitor.Deriv.witness
+#print axioms Ticket.Monitor.checked
+#print axioms Ticket.Monitor.verify_sound
+#print axioms Ticket.Monitor.synth_correct
+#print axioms Ticket.Monitor.decision_iff
+#print axioms Ticket.Monitor.unrestricted
+#print axioms Ticket.Monitor.accepts_iff
+#print axioms Ticket.Monitor.certificate_iff
+#print axioms Ticket.Monitor.atLeast_iff
+#print axioms Ticket.Monitor.iterator_minimum

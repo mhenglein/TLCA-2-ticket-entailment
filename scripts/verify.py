@@ -7,13 +7,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 MODULES = ("Core Basic Merge Sound Normalize Forest Fit Parts AF Minimal Tree "
-           "Read DecideForest Rules Termination Search Examples").split()
+           "Read Short DecideForest Transfer Sharp Rules Termination Search Examples "
+           "Steps Best Minimum Machine Transitions Constrained Constraints Family").split()
 SOURCES = [Path("Ticket", m + ".lean") for m in MODULES] + [Path("Ticket.lean")]
 PIN = "819816b2e0a3bf405af45ae5c7af2491d8f5bee6"
 VERSION = "4.33.1"
@@ -28,7 +28,7 @@ def sha(p):
 require(Path("lean-toolchain").read_text().strip() == "leanprover/lean4:v" + VERSION,
         "Unexpected toolchain pin")
 require(set(Path("Ticket").rglob("*.lean")) == set(SOURCES[:-1]), "Module list changed")
-paths = SOURCES + [Path(p) for p in ("Audit.lean", "Smoke.lean", "lean-toolchain",
+paths = SOURCES + [Path(p) for p in ("Audit.lean", "Smoke.lean", "Bench.lean", "lean-toolchain",
                                      "scripts/axioms.expected", "scripts/smoke.expected",
                                      "scripts/verify.py")]
 hashes = {p: sha(p) for p in paths}
@@ -85,7 +85,7 @@ for p in SOURCES:
 
 actual = run([*flags, "Audit.lean"], log="axioms.txt")
 compare("axioms", actual)
-require(actual.count("'Ticket.") == 22, "Incomplete axiom inventory")
+require(actual.count("'Ticket.") == 50, "Incomplete axiom inventory")
 for line in actual.splitlines():
     if "[" in line:
         require(set(line.split("[")[1].rstrip("]").split(", ")) <=
@@ -103,7 +103,11 @@ compare("axioms", single)
 fresh = run([str(checker), "--fresh", "-v", "Standalone"], cwd=out, log="fresh.log")
 require("replaying Standalone with --fresh" in fresh, "Fresh replay was not confirmed")
 compare("smoke", run([*flags, "--run", "Smoke.lean"], log="smoke.txt"))
+timed = run([*flags, "--run", "Bench.lean"], log="bench.txt")
+require(re.fullmatch(r"PASS reversed application = false in [0-9]+ ms\n"
+                     r"PASS Z = true in [0-9]+ ms\n", timed) is not None,
+        "Unexpected benchmark results")
 require(all(sha(p) == s for p, s in hashes.items()), "Inputs changed during verification")
 (out / "sha256.txt").write_text("".join(f"{s}  {p}\n" for p, s in hashes.items()))
-(out / "PASS").write_text("Clean build, axioms, module and fresh replay, smoke checks passed.\n")
+(out / "PASS").write_text("Clean build, axioms, module and fresh replay, smoke checks and benchmarks passed.\n")
 print("PASS", out, flush=True)
