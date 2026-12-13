@@ -39,4 +39,4 @@ different argument. This project uses a variant of Padovani's route.
    accepting states and relate acceptance to ordinary certificates.
 
 The [current status](../STATE.md) maps these steps to the checked declarations.
-The [proof](../PROOF.md) and [extensions](../EXTENSIONS.md) give the arguments.
+The [paper](../paper/ticket-entailment.pdf) gives the arguments. The [follow-up note](novelty.md) distinguishes the mathematical complexity argument from the Lean proofs.

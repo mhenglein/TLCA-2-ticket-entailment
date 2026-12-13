@@ -7,7 +7,7 @@ review.
 
 ## Mathematical review
 
-The reviewer checked the [supplement](../EXTENSIONS.md) and compared
+The reviewer checked the [supplement](https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/123efd40060c7df475804be02db4725c14004b09/EXTENSIONS.md) and compared
 the claims to their formal statements. The review covered both length
 bounds, the converse to fitting, separation against families closed
 under subsequences, minimum certificates, preservation of machine
@@ -54,7 +54,7 @@ record](../STATE.md) for the main measurements and their limits.
 
 ## Paper review
 
-The mathematical reviewer also checked the [paper](../paper/ticket-entailment.tex).
+The mathematical reviewer also checked the [paper](https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/123efd40060c7df475804be02db4725c14004b09/paper/ticket-entailment.tex).
 I clarified that the later record need only contain the earlier one,
 specified the common alphabet for the corollary to Theorem 3 and defined
 the certificate node count explicitly before Theorem 4. These wording

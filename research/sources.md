@@ -138,7 +138,7 @@ Theorem 6.1 proves decidability.
 
 This route connects both directions directly to the four Hilbert schemes.
 It needs no interpretation of reconstruction and no transfer of an
-Isabelle development. [The proof](../PROOF.md) uses hereditary substitution
+Isabelle development. [The proof](../paper/ticket-entailment.pdf) uses hereditary substitution
 on sequents, a derivative of a forest for discharge, a short-subsequence
 fitting lemma and finite tables for the actual test. It proves the
 required tree comparison by a minimum bad sequence argument. These are
@@ -178,7 +178,7 @@ and richer predicate constraints in [Finite Combinatory Logic with Predicates](h
 Their calculus has different typing rules. A finite product with a
 tree automaton is an established technique. The point requiring a proof
 here is that changing a ticket context during shortening still leaves
-the requested machine state available. The [proof](../EXTENSIONS.md)
+the requested machine state available. The [proof](../paper/ticket-entailment.pdf#page=9)
 covers exactly the rule observations defined by `Monitor`.
 
 I searched for work on ticket and HRM inhabitation with automata,

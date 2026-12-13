@@ -32,3 +32,37 @@ def main : IO Unit := do
       throw (IO.userError s!"Z at {i}")
   IO.println s!"PASS 1000 distinct pairs, 2000 decisions in {(← IO.monoNanosNow) - start} ns"
 ```
+
+## Try the decision and certificate procedures
+
+Append the following to a copy of the standalone file, then run Lean on
+that copy. The first four results are `true`, `false`, `some 3` and `some 10`.
+The table returns `some (true, true)` for the iterator and `none` for
+the order-three counterexample. Its first Boolean means inhabited and
+the second means infinitely many normal inhabitants.
+
+```lean
+open Ticket
+#eval decideTicket ((Ty.atom 0 ⟶ Ty.atom 0 ⟶ Ty.atom 1) ⟶ Ty.atom 0 ⟶ Ty.atom 1)
+#eval decideTicket (Ty.atom 0 ⟶ Ty.atom 1 ⟶ Ty.atom 0)
+#eval (minimumProof (Monitor.iterator 0)).map Cert.nodes
+#eval ((Monitor.atLeast 2).synth (Monitor.iterator 0)).map Cert.nodes
+#eval Boundary.classify (Monitor.iterator 0)
+#eval Boundary.classify Boundary.Counter.A
+```
+
+Calls three through five use the same type `(p → p) → p → p`. The shortest
+proof uses no applications. Requiring at least two applications raises
+the minimum from 3 to 10 rules.
+
+| Need | Use | Lean guarantee |
+| --- | --- | --- |
+| Yes or no | [decideTicket](../Ticket/Search.lean) | `ticket_iff`, `negative_iff`, `combinators_iff` |
+| A smallest normal proof | [minimumProof](../Ticket/Minimum.lean) | `minimumProof_correct`, `minimumProof_none` |
+| Check an ordinary proof locally | [verifyCert](../Ticket/Minimum.lean) | `verifyCert_normal`, `verifyCert_sound` |
+| A smallest proof satisfying a machine | [M.synth](../Ticket/Constrained.lean) | `Monitor.synth_correct`, `Monitor.verify_sound` |
+| Decide a machine constraint | [M.decideConstrained](../Ticket/Constraints.lean) | `Monitor.certificate_iff` |
+
+Each rule costs one node, including the change from neutral to normal.
+The minimum concerns normal proof trees. A machine returns a certificate
+with state labels. Use `M.verify` to check that certificate.
