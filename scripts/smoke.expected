@@ -1,0 +1,14 @@
+PASS I = true
+PASS B = true
+PASS B' = true
+PASS W = true
+PASS atom = false
+PASS K = false
+PASS C = false
+PASS loop = false
+PASS shared input = true
+PASS plain needs all leaves = false
+PASS flexible can jump = true
+PASS wrong head = false
+PASS order separates = true
+PASS contraction prevents separation = false

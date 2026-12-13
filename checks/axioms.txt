@@ -1,0 +1,22 @@
+'Ticket.prov_iff_has' does not depend on any axioms
+'Ticket.NF.sound' does not depend on any axioms
+'Ticket.cut' depends on axioms: [propext, Quot.sound]
+'Ticket.Prov.normal' depends on axioms: [propext, Quot.sound]
+'Ticket.NF.witness' depends on axioms: [propext, Quot.sound]
+'Ticket.weak' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.AF.higman' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.afForest' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.feasible' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.termination' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.decideTicket' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.search_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.search_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.ticket_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.negative_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.combinators_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.decision' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.Examples.noDiscard' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Ticket.Examples.provZ' does not depend on any axioms
+'Ticket.Examples.acceptZ' depends on axioms: [propext, Classical.choice, Quot.sound]
