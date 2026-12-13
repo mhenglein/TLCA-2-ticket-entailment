@@ -96,3 +96,99 @@ example (p b : Nat) :
 #print axioms Ticket.Monitor.certificate_iff
 #print axioms Ticket.Monitor.atLeast_iff
 #print axioms Ticket.Monitor.iterator_minimum
+
+/-! Projected proof shapes, regular constraints and the low-order procedure. -/
+open Ticket.Boundary
+
+example {α : Type} (o : Ty → α) (a : Ty) :
+    (∃ t, Language o a t) ↔ Prov a := language_iff o a
+example (a : Ty) (h : a.order ≤ 2) : Regular (Language id a) := regular_low id h
+example (a : Ty) (h : a.order ≤ 2) : Regular (Language (fun _ => ()) a) :=
+  regular_low _ h
+example (a : Ty) {d : Nat} (M : Machine Ty (Fin d)) :
+    M.meets id a = true ↔ ∃ t, Language id a t ∧ M.final (M.run t) = true :=
+  M.meets_iff id a
+example (a : Ty) (h : a.order ≤ 2) :
+    Listed (Language id a) ↔ ∀ t, Language id a t → t.height ≤ heightLimit a :=
+  listed_height id h
+example (a : Ty) (h : a.order ≤ 2) :
+    ((answers a).1 = true ↔ Prov a) ∧
+    ((answers a).2 = true ↔ ¬ Listed (Language (fun _ => ()) a)) :=
+  answers_iff _ h
+
+#print axioms Ticket.Boundary.language_iff
+#print axioms Ticket.Boundary.recognizer_iff
+#print axioms Ticket.Boundary.regular_low
+#print axioms Ticket.Boundary.numbered_iff
+#print axioms Ticket.Boundary.Machine.meets_iff
+#print axioms Ticket.Boundary.Machine.inclusion_iff
+#print axioms Ticket.Boundary.Machine.minimum
+#print axioms Ticket.Boundary.pool_length
+#print axioms Ticket.Boundary.state_bound
+#print axioms Ticket.Boundary.extreme_height
+#print axioms Ticket.Boundary.extreme_nodes
+#print axioms Ticket.Boundary.bounded_height
+#print axioms Ticket.Boundary.listed_iff
+#print axioms Ticket.Boundary.listed_height
+#print axioms Ticket.Boundary.finite_semidecision
+#print axioms Ticket.Boundary.window_sound
+#print axioms Ticket.Boundary.window_complete
+#print axioms Ticket.Boundary.shorten
+#print axioms Ticket.Boundary.inhabitedLow_iff
+#print axioms Ticket.Boundary.infiniteLow_iff
+#print axioms Ticket.Boundary.rows_spec
+#print axioms Ticket.Boundary.answers_iff
+#print axioms Ticket.Boundary.classify_spec
+#print axioms Ticket.Boundary.volume_bound
+
+/-! The order cutoffs and the distinction between terms and projections. -/
+example : Counter.A.order = 3 := Counter.order_three
+example : ¬ Regular (Language (fun _ => ()) Counter.A) := Counter.nonregular _
+example : ¬ Regular (Language id Counter.A) := Counter.nonregular _
+example {n m : Nat} (h : 1 ≤ n) (g : 2 ≤ m) :
+    Language (fun _ => ()) Counter.A (Counter.family (fun _ => ()) n m) ↔ n ≤ m :=
+  Counter.family_valid_iff _ h g
+example (a : Ty) : (∃ t, Inhabitant a t) ↔ Prov a := inhabitant_iff a
+example (a : Ty) (h : a.order ≤ 2) :
+    ((answers a).1 = true ↔ ∃ t, Inhabitant a t) ∧
+    ((answers a).2 = true ↔ ¬ Listed (Inhabitant a)) := classify_inhabitants a h
+example (m : Nat) :
+    ∃ u z x, (close u x).order ≤ 2 ∧ TypedSharp.Separates m u z x :=
+  TypedSharp.all_sizes m
+example {m : Nat} {u v : Ctx} {a : Ty} (h : 1 ≤ m) (d : TypedSharp.Separates m u v a) :
+    2 ≤ (close u a).order := TypedSharp.least_order h d
+example (m : Nat) (h : 2 ≤ m) :
+    ∃ (ts : Ctx) (f : F) (n : Nat), ts.Nodup ∧ ts.length = m ∧ Tags ts f ∧
+      Generated false (TypedSharp.w m) TypedSharp.c n f ∧
+      Witness NF (close (TypedSharp.w m) TypedSharp.c).subs false (TypedSharp.w m) TypedSharp.c n f ∧
+      (∀ u, Run f u → ¬ u.Sublist (TypedSharp.v m)) ∧
+      (∀ us, Tags us f → m ≤ us.length) := (TypedSharp.typed_sharp h).2.2.2.2
+
+#print axioms Ticket.Boundary.Counter.family_valid_iff
+#print axioms Ticket.Boundary.Counter.states_needed
+#print axioms Ticket.Boundary.Counter.nonregular
+#print axioms Ticket.Boundary.order_boundary
+#print axioms Ticket.Generated.normal
+#print axioms Ticket.Generated.forClosure
+#print axioms Ticket.TypedSharp.equal_profiles
+#print axioms Ticket.TypedSharp.test_not_target
+#print axioms Ticket.TypedSharp.typed_chain
+#print axioms Ticket.TypedSharp.typed_sharp
+#print axioms Ticket.TypedSharp.source_order
+#print axioms Ticket.TypedSharp.all_sizes
+#print axioms Ticket.TypedSharp.least_order
+#print axioms Ticket.Boundary.open_outer
+#print axioms Ticket.Boundary.body_iff
+#print axioms Ticket.Boundary.inhabitant_iff
+#print axioms Ticket.Boundary.finite_inhabitants
+#print axioms Ticket.Boundary.projection_finite
+#print axioms Ticket.Boundary.classify_inhabitants
+
+example {x y : Nat × Ty} {l r z : Scope} (dz : Descending z)
+    (i : (x::l).Sublist z) (j : (y::r).Sublist z) :
+    x.1 ≤ y.1 ↔ ∃ u, u.Sublist z ∧ Ordered (x::l) (y::r) u := newest_iff dz i j
+
+#print axioms Ticket.Boundary.Ordered.members
+#print axioms Ticket.Boundary.Ordered.newest
+#print axioms Ticket.Boundary.newest_iff
+#print axioms Ticket.Boundary.Has.binderFree

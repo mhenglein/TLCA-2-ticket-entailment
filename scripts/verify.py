@@ -13,7 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 MODULES = ("Core Basic Merge Sound Normalize Forest Fit Parts AF Minimal Tree "
            "Read Short DecideForest Transfer Sharp Rules Termination Search Examples "
-           "Steps Best Minimum Machine Transitions Constrained Constraints Family").split()
+           "Steps Best Minimum Machine Transitions Constrained Constraints Family "
+           "Shapes Small Regular Intersection Height Finiteness Window Table Cost "
+           "Nonregular Boundary Generated Replay TypedSharp TypedWitness "
+           "Inhabitants Outer Positions").split()
 SOURCES = [Path("Ticket", m + ".lean") for m in MODULES] + [Path("Ticket.lean")]
 PIN = "819816b2e0a3bf405af45ae5c7af2491d8f5bee6"
 VERSION = "4.33.1"
@@ -85,7 +88,7 @@ for p in SOURCES:
 
 actual = run([*flags, "Audit.lean"], log="axioms.txt")
 compare("axioms", actual)
-require(actual.count("'Ticket.") == 50, "Incomplete axiom inventory")
+require(actual.count("'Ticket.") == 97, "Incomplete axiom inventory")
 for line in actual.splitlines():
     if "[" in line:
         require(set(line.split("[")[1].rstrip("]").split(", ")) <=

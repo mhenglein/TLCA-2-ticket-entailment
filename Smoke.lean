@@ -54,3 +54,20 @@ def main : IO Unit := do
       d.nodes == nodes && machine.verify ty d) true
   checkBool "application required on identity" ((Monitor.atLeast 1).decideConstrained ident) false
   checkBool "wrong monitor" (((Monitor.atLeast 0).synth ty).any ((Monitor.atLeast 1).verify ty)) false
+  let idTree : Boundary.Shape Ty := .lam a a (.neu a (.var a))
+  let recId := Boundary.recognizer id ident
+  checkBool "typed identity shape" (recId.final (recId.run idTree)) true
+  checkBool "incorrect leaf type"
+    (recId.final (recId.run (.lam a a (.neu a (.var b))))) false
+  let raw := Boundary.recognizer (fun _ => ()) ident
+  checkBool "erased identity shape" (raw.final (raw.run (.lam () () (.neu () (.var ()))))) true
+  checkBool "missing abstraction" (raw.final (raw.run (.neu () (.var ())))) false
+  checkBool "all identity proofs small" (Boundary.boundCheck ident 3) true
+  checkBool "identity needs three nodes" (Boundary.boundCheck ident 2) false
+  for (label,t,yes,inf) in [("atom",a,false,false),("I",ident,true,false),
+      ("discard",a ⟶ b ⟶ a,false,false),("iterator",ty,true,true),("W with distinct atoms",w,true,false),
+      ("binary iterator",(a ⟶ a ⟶ a) ⟶ a ⟶ a,true,true),
+      ("apply",(a ⟶ b) ⟶ a ⟶ b,true,false)] do
+    checkBool s!"order-two table {label}" (Boundary.classify t == some (yes,inf)) true
+  let higher := ((a ⟶ a) ⟶ a) ⟶ (a ⟶ a ⟶ a) ⟶ a
+  checkBool "order three outside table" (Boundary.classify higher).isNone true

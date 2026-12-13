@@ -36,7 +36,7 @@ theorem RMerge.merge {l r z} (h : RMerge l r z) : Merge l r z := by
   | both e => exact .both e
 
 /-- The flag is true for neutral (variable-headed) proofs, false for all normal proofs.
-The final index is an upper bound on the number of proof nodes. -/
+The final index counts proof nodes, including each change of mode. -/
 inductive NF : Bool → Ctx → Ty → Nat → Prop where
   | var {a} : NF true [a] a 1
   | app {a b l r z n m} : NF true l (a ⟶ b) n → NF false r a m →

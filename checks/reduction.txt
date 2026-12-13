@@ -1,0 +1,2 @@
+PASS 1804 formulas, 1733 satisfiable, 71 unsatisfiable
+PASS 3608 exact-support tests for provability and infinitude
