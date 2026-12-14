@@ -1,0 +1,14 @@
+PASS strict strengthening, two-slot credit, marked zero credit, required selection
+PASS 2 atoms, 0-6 arrows, order at most two, cap 2
+5462 comparisons, 5340 empty, 14 finite nonempty, 108 infinite
+PASS 3 atoms, 0-5 arrows, order at most two, cap 2
+13998 comparisons, 13878 empty, 45 finite nonempty, 75 infinite
+PASS higher identity without a detected cycle, cap 2, proof found True, cycle found False
+PASS counter, cap 2, proof found True, cycle found True
+PASS alternating, cap 2, proof found True, cycle found True
+PASS synchronized, cap 2, proof found False, cycle found False
+PASS synchronized, cap 3, proof found True, cycle found True
+PASS shared counter, cap 4, proof found False, cycle found False
+PASS shared counter, cap 5, proof found True, cycle found True
+PASS marker too old, cap 5, proof found False, cycle found False
+A failed search at these caps is inconclusive without the exact comparison.

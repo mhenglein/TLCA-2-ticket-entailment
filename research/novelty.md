@@ -1,6 +1,15 @@
 # What may be new, and what remains open
 
-13 December 2026 · [Paper](../paper/ticket-entailment.pdf) · [Verified statements](../STATE.md)
+**14 December update.** The [new manuscript](../paper/layers.pdf) and
+[review](../reviews/layers.md) supersede the general finiteness question
+in the 13 December snapshot below. [Lean](../Ticket/Pumping.lean) now
+checks the all-order decision. The new general complexity classification is
+a paper argument, with the order-three reduction and size bound checked in Lean.
+The fixed-alphabet lower bound and formal bit-machine classification remain open here.
+
+## Snapshot of 13 December 2026
+
+[Earlier paper](../paper/ticket-entailment.pdf) · [Verified statements](../STATE.md)
 
 The main candidates for distinct mathematics are the order-two classification (Theorem 13), the order boundary, the typed lower bound on short tests and the higher-order finiteness results (Theorems 14–16). The classification was already in the [previous paper](https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/596d8339a1b9cc22d8ffac75d5f6ccead7901712/paper/ticket-entailment.pdf). This revision verifies it in a specified cost model. The finite restriction and its order-three obstruction are further results. We have not established priority.
 

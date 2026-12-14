@@ -1,6 +1,6 @@
 # Verification record
 
-Checked locally on 13 December 2026. All formal steps for
+Checked locally on 14 December 2026. All formal steps for
 [TLCA Problem 2](https://tlca.di.unito.it/opltlca/opltlcasu9.html)
 are present. The input is any finite implication tree over numbered atoms.
 There is no bound on order, depth, atom count or proof size in the theorem.
@@ -16,12 +16,45 @@ preserves the earlier decision proof. Its 41 files were compared by
 Git blob ID with the remote tree. A separate checkout passed the
 original checks. That snapshot has 18 modules and 22 axiom queries.
 The [first extensions](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/123efd40060c7df475804be02db4725c14004b09) add sharp forest bounds and minimum search with monitors.
-The [order-boundary edition](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/596d8339a1b9cc22d8ffac75d5f6ccead7901712) added typed examples, nonregularity, a decision on normal inhabitants through order two and the first paper proof of Theorem 13. Its [Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/3f8aeb1b537eee2a2f205901ad9c740c7576924d) checked the supporting structural lemmas. This edition proves the classification in a precise program model, checks machine hardness, and adds the higher-order results in Theorems 14–16.
+The [order-boundary edition](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/596d8339a1b9cc22d8ffac75d5f6ccead7901712) added typed examples, nonregularity, a decision on normal inhabitants through order two and the first paper proof of Theorem 13. Its [Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/3f8aeb1b537eee2a2f205901ad9c740c7576924d) checked the supporting structural lemmas. The 13 December edition proves the classification in a precise program model, checks machine hardness, and adds the higher-order results in Theorems 14–16.
 
-The [paper](paper/ticket-entailment.pdf) and [LaTeX source](paper/ticket-entailment.tex)
+The [13 December paper](paper/ticket-entailment.pdf) and [LaTeX source](paper/ticket-entailment.tex)
 cover this decision proof and the extensions. The proof files are pinned
 at [the Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/359f82c30f30b0d8f445251a56249062bdac2f1c).
 For reproduction see the [build commands](README.md).
+
+## All-order finiteness and order-three hardness
+
+The [new manuscript](paper/layers.pdf) and [editable source](paper/layers.tex)
+refer to local proof commit `3f42d2448e10040ec35b9c3b33f30b7317877463`.
+This revision builds on the 13 December edition. The original manuscript
+and its assets are unchanged. [Internal review and open questions](reviews/layers.md)
+cover the proof, the complexity argument and the experiments.
+
+| Result | Checked declarations |
+| --- | --- |
+| Exact layer grammar | [Layers](Ticket/Layers.lean) defines finite layer trees and neutral fillings. `Pump.Layer.fill` and [Expose](Ticket/Expose.lean) `Pump.expose` and `Pump.closed_iff` check decomposition and reconstruction with exact costs. |
+| Larger multiplicities | [Cover](Ticket/Cover.lean) `Pump.Batch.grow` and [Edges](Ticket/Edges.lean) `Pump.Edge.lift` and `Pump.Path.lift` preserve the set of hole types. Each path has positive length. |
+| Computable bound | [Dickson](Ticket/Dickson.lean) `Pump.pair`, `Pump.ends` and `Pump.cap` control the lists of points. [Heavy](Ticket/Heavy.lean) `Pump.heavy` bounds parent cost by the square of one plus maximum child cost. |
+| All-order decision | [Pumping](Ticket/Pumping.lean) proves `Pump.pumping`, `Pump.threshold`, `Pump.finite_iff`, `Pump.infinite_iff` and `Pump.finite_shapes`. `Pump.decision` decides `Boundary.Listed (Boundary.Inhabitant a)`. `Pump.iterator_pump` constructs a certificate for the iterator. |
+| Comprehensive expansive BVASS | [Vectors](Ticket/Vectors.lean) defines the source and encoding. [Decode](Ticket/Decode.lean) proves `BV.interpret` and `BV.decode`. [Stock](Ticket/Stock.lean) and [Encode](Ticket/Encode.lean) prove `BV.Run.realize` and `BV.reduction` for duplicate-free rule lists. |
+| Encoding cost | `BV.order` proves the upper bound three. [EncodingSize](Ticket/EncodingSize.lean) proves `BV.exact_order` with an increment and `BV.size_bound` with target binary weight at most four times the explicit input weight plus 20. |
+
+Theorem 1 of the new paper is checked. Infinitude is equivalent to a finite
+pump and also to a closed normal proof strictly larger than `Pump.cutoff a`.
+The decision calls the existing node test at this cutoff. The proof gives no
+practical guarantee for its evaluation. The empty language is finite.
+The earlier table and binder-history results below retain their original scope.
+
+Theorem 2 is a paper proof for deterministic bit machines and polynomial-time
+many-one reductions on explicit formula trees with binary atom identifiers.
+It gives 2-EXPTIME-completeness of provability, infinitude and finiteness
+at order exactly three, at order at most three and at unrestricted order.
+The implementation cost of the translation, the finite-vector identification
+and [source hardness](https://arxiv.org/pdf/1402.0705v4#page=9) are outside
+the Lean reduction. The upper bound uses separate demand tables and a graph
+on realizable demands. These algorithms, the loop bound and the general
+classification have no Lean proof here.
 
 ## Proof map
 
@@ -112,35 +145,49 @@ checks. Lean checks the proofs.
 
 - The [clean build](checks/PASS) used a new output directory, with
   warnings treated as errors. The [manifest](checks/sha256.txt) records
-  the 95 inputs. The script checked them again after the run.
-- The bundled `leanchecker -v Ticket` replayed [all 88 modules](checks/modules.log).
+  the 107 inputs. The script checked them again after the run.
+- The bundled `leanchecker -v Ticket` replayed [all 100 modules](checks/modules.log).
   The [single file](standalone/Standalone.lean) imports only Std. It passed
   [replay with `--fresh`](checks/fresh.log) from an empty environment.
   Both checks use Lean's own kernel. The single file has SHA-256
-  `c5b88605d1c0fd3929f24bfb9580e1b678623f8ad234b17442481609645abf04`.
+  `c42baf1a3edaa82a3718a0f906eb5540f3dff9fd5ba225019fe117a4afe322a4`.
 - [Audit.lean](Audit.lean) checks the schemes, rule and result signatures.
-  Its 153 axiom queries matched the [expected output](scripts/axioms.expected)
+  Its 188 axiom queries matched the [expected output](scripts/axioms.expected)
   in both the [module run](checks/axioms.txt) and the
   [standalone run](checks/standalone-axioms.txt). The decision equivalences,
-  minimum search guarantees, order boundary, typed sharpness, low-order table, complexity classification and higher-order decisions use exactly
+  minimum search guarantees, order boundary, typed sharpness, low-order table, order-two classification, all-order pumping equivalence and BVASS reduction use exactly
   `propext`, `Classical.choice` and `Quot.sound`. The termination proof uses classical reasoning.
   `NF.sound`, `prov_iff_has` and `Examples.provZ` use no axioms.
   The tree checker results `verifyCert_sound` and `Monitor.verify_sound` use only `propext` and
-  `Quot.sound`. The new `Certificate.check_sound` uses all three. There are no project axioms or admitted proofs.
-- [Smoke.lean](Smoke.lean) passed [66 runtime checks](checks/smoke.txt).
+  `Quot.sound`. The earlier `Certificate.check_sound` uses all three. There are no project axioms or admitted proofs.
+- [Smoke.lean](Smoke.lean) passed [78 runtime checks](checks/smoke.txt).
   They cover the schemes and rejected formulas, order, sharing, the
   shortcut, direct calls to the general table procedure, minimum sizes,
   invalid certificates, machine constraints, erased shapes, size thresholds
-  and finite and infinite examples. New checks cover empty and repeated clauses, invalid rows, the order bound, stack transitions and both higher-order examples. In the previous edition the six [worked calls](research/benchmarks.md) also ran in a copy of its standalone file. The proof is independent of these examples.
+  and finite and infinite examples. The checks include empty and repeated clauses, invalid rows, stack transitions, hole comparison and the BVASS order, marker and weight. In an earlier edition the six [worked calls](research/benchmarks.md) also ran in a copy of its standalone file. The proof is independent of these examples.
 
-## Publication record
+The [layer experiment](scripts/check_layers.py) passed six batch tests and
+[42,392 comparisons](checks/layers.txt) of exact proof costs. These compare
+existence at each tested cost, without counting the proofs of that cost.
+The [demand graph experiment](scripts/check_demands.py) agreed with the
+exact-support solver in [19,460 low-order comparisons](checks/demands.txt)
+across two overlapping families. It also detected cycles at higher order.
+The small experimental limits can miss proofs and cycles.
 
-The proof commit above contains the pinned Lean sources and replay receipts.
-The [current paper](paper/ticket-entailment.pdf) is built only from
+The [14 December PDF](paper/layers.pdf) was built with Tectonic 0.17.0
+and the same standard bundle as the previous edition. The [source archive](paper/layers-source.zip)
+reproduced its bytes. [Checksums](checks/layers.sha256) cover all three assets.
+This is a local development on `codex/tlca-2-20261214` tracked in
+[issue 1](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/1).
+
+## 13 December publication record
+
+The proof commit `359f82c` contains the earlier Lean sources and replay receipts.
+The [13 December paper](paper/ticket-entailment.pdf) is built only from
 [editable LaTeX](paper/ticket-entailment.tex), using Tectonic 0.17.0,
 bundle `6ffe055852f8faf66c0acbe1a7fb27f87b869a90bad1204f3bf4d9683f597c7c`.
-[Hashes](checks/paper.sha256) cover the source, PDF and [standalone source archive](paper/ticket-entailment-source.zip). Each future paper update
-must publish all three together on public main, rebuild from a clean source,
+[Hashes](checks/paper.sha256) cover the source, PDF and [standalone source archive](paper/ticket-entailment-source.zip). For an authorized publication,
+publish all three together on public main, rebuild from a clean source,
 inspect the PDF and verify the live links.
 
 The 13 December 2026 inventory found only main, no stashes, and no open
@@ -186,7 +233,7 @@ of timing.
 The [mathematics review](reviews/mathematics.md) and [Lean review](reviews/lean.md)
 cover the original decision proof. Separate internal Codex reviewers
 also [examined the extensions](reviews/extensions.md) and the
-[order boundary](reviews/boundary.md). Separate [reviews of the complexity and higher-order arguments](reviews/complexity.md) cover this edition. There has been no
+[order boundary](reviews/boundary.md). Separate [reviews of the complexity and higher-order arguments](reviews/complexity.md) cover the 13 December edition. The [14 December reviews](reviews/layers.md) cover pumping and the new complexity arguments. There has been no
 external peer review.
 
 This is a Lean verification of a known theorem, using a variant of
@@ -200,4 +247,4 @@ The additional theorems are about forests and normal proofs of arrow
 formulas. A proof node means one normal-calculus rule, including a mode
 change. Machine transitions see the rule, types and child states. The
 results do not cover arbitrary tests on contexts, minimum combinator
-size, extra connectives or general complexity bounds.
+size, extra connectives or a kernel-checked general bit-machine bound.

@@ -1,0 +1,1349 @@
+% Reproduction instructions in README.md and the accompanying source archive.
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=30mm]{geometry}
+\usepackage{lmodern,amsmath,amssymb,amsthm}
+\usepackage{unicode-math}
+\setmathfont{latinmodern-math.otf}
+\usepackage[expansion=false]{microtype}
+\usepackage[unicode,hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\hypersetup{pdftitle={Pumping normal inhabitants of implicational ticket entailment},
+ pdfauthor={TLCA 2 project},
+ pdfsubject={Decidability and double-exponential complexity}}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newcommand{\neut}{\mathsf E}
+\newcommand{\norm}{\mathsf N}
+\newcommand{\vecn}{\mathbb N}
+\newcommand{\wt}[1]{\lvert #1\rvert}
+\newcommand{\hd}[1]{\mathsf{#1}}
+\newcommand{\dexp}{\textnormal{2-EXPTIME}}
+\newcommand{\code}[1]{{\small\ttfamily\detokenize{#1}}}
+\DeclareMathOperator{\supp}{supp}
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
+\title{Pumping normal inhabitants\\of implicational ticket entailment}
+\author{TLCA 2 project}
+\date{14 December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We decide whether a simple type has finitely many closed hereditarily
+right-maximal normal inhabitants, up to renaming bound variables.
+The type may have any order. Cutting a proof at its newest free position
+leaves a list of neutral goals. These goals can be counted by type,
+even when the live variables must stay in order. We give a finite
+certificate of infinitude and a computable size threshold. Lean checks
+both equivalences and the resulting decision. A separate analysis by
+bounded demands gives deterministic double-exponential time.
+We adapt comprehensive expansive reachability to ordered applications
+and obtain matching hardness already at order three. Lean checks the
+reduction and a linear weight bound. The time analysis and the appeal
+to source hardness are mathematical arguments.
+\end{abstract}
+
+\section{The problem and the results}\label{sec:intro}
+
+For a finite implication tree \(A\), consider three questions.
+Is \(A\) provable from \(\mathrm B,\mathrm B',\mathrm I,\mathrm W\)
+and modus ponens? Are there infinitely many normal inhabitants of \(A\)?
+Are there finitely many? An uninhabited type counts as finite.
+For distinct atoms \(p,q\) the first two answers are both negative
+at \(p\to q\). They are yes and no at \(p\to p\), and both positive
+at \((p\to p)\to p\to p\), witnessed by
+\(\lambda f x.f^j x\) for \(j\ge1\).
+We count closed beta-normal terms with their bound occurrences, modulo
+alpha-conversion. We impose no eta-long convention.
+
+Provability is the original decision problem~\cite{tlca}. Padovani
+established decidability via hereditarily right-maximal
+terms~\cite{padovani}. The earlier article~\cite{earlier} verifies
+a variant of that decision, gives a complexity classification through
+order two and studies higher orders using finite sets of stacks of
+enclosing binder types, allowing adjacent equal runs to collapse.
+Even at order three, each such finite set
+can miss all but finitely many members of an infinite language.
+We remove that restriction.
+
+\begin{theorem}\label{thm:finite}
+There is a computable function \(K\) of the type alone. At every order
+the following are equivalent.
+\begin{enumerate}
+\item There are infinitely many normal inhabitants of \(A\).
+\item There is a finite pump for \(A\) in the sense of \cref{def:pump}.
+\item There is a closed normal proof of \(A\) of cost greater than \(K(A)\).
+\end{enumerate}
+Finiteness of the inhabitants is decidable.
+\end{theorem}
+
+The key step is to isolate the most recent free position in a proof.
+The remaining obligations ask for neutral proofs, each allowed to use
+some of the older positions. A cover puts their supports back together.
+One can enlarge the list of obligations by copying actions on equal
+types. Copying a live variable would in general be invalid. This
+distinction allows a well-quasi-order argument in \cref{sec:pump}.
+
+\begin{theorem}\label{thm:time}
+For explicitly written type trees with binary atom identifiers,
+provability, infinitude and finiteness are each \(\dexp\)-complete
+under polynomial-time many-one reductions. This holds unrestrictedly,
+for order at most three and for order exactly three.
+\end{theorem}
+
+Here \(\dexp=\bigcup_{p}\mathrm{DTIME}(2^{2^{p(N)}})\), with \(p\)
+polynomial in input bit length \(N\). A tag distinguishes arrows from
+atoms. Binary names can be delimited by doubling their bits and adding
+a terminator. Trees use prefix order. Equivalent polynomial encodings
+give the same classification. In a restricted language we reject inputs
+outside the specified order range. Atom identifiers may vary with the
+input. The order of an atom is zero and
+\[
+ \operatorname{ord}(X\to Y)=
+ \max\{1+\operatorname{ord}(X),\operatorname{ord}(Y)\}.
+\]
+The proof of \cref{thm:time} uses different algorithms from the
+well-founded search of \cref{thm:finite}. We first give the lower
+bound in \cref{sec:hard}. For the upper bound we allow a set of hole
+types, asking for a lower bound on the multiplicity of each. This
+allows surplus holes to pass along a path. A separate loop estimate
+bounds the search for unbounded cost. No time estimate for evaluating
+\(K\) is needed.
+
+\section{Proofs and layers}\label{sec:layers}
+\subsection{The exact calculus}
+
+Arrows associate to the right. The schemes, with arbitrary types
+\(X,Y,Z\), are
+\[
+\begin{aligned}
+ \mathrm B &: (X\to Y)\to(Z\to X)\to Z\to Y,&
+ \mathrm I &: X\to X,\\
+ \mathrm B' &: (X\to Y)\to(Y\to Z)\to X\to Z,&
+ \mathrm W &: (X\to X\to Y)\to X\to Y .
+\end{aligned}
+\]
+A context is the ordered list of free positions actually used, newest
+first, labelled by type. An ordinary cover of \(z\) by \(l,r\) assigns
+each position to the left, the right or both, preserving the order
+and labels on each side. Write \(l\bowtie_{\mathrm R} r=z\) for a cover
+that assigns the first position to the right, possibly also to the left,
+when \(z\) is nonempty. Positions of the same type can still be
+distinct. The empty list is \(\epsilon\).
+
+Write \(\neut(z,b)\) for a neutral proof, headed by a variable, and
+\(\norm(z,b)\) for a normal proof. Each of the four rules costs one
+in addition to its premises.
+\[
+\begin{gathered}
+ \frac{}{\neut([a],a)}
+ \qquad
+ \frac{\neut(l,u\to b)\quad \norm(r,u)\quad l\bowtie_{\mathrm R} r=z}
+      {\neut(z,b)}
+ \\[6pt]
+ \frac{\neut(z,b)}{\norm(z,b)}
+ \qquad
+ \frac{\norm(c::z,b)}{\norm(z,c\to b)}
+\end{gathered}
+\]
+The ordered cover enforces the application condition of hereditary
+right-maximality. Each binder must occur. A closed neutral proof is
+impossible, by following the head. Below a closed goal \(A\) all types
+are in its set \(E\) of distinct subformulas. Indeed a neutral result
+is a suffix along the right spine of a head type, which also determines
+the types of the arguments. An abstraction adds just the domain of
+its goal to the context.
+
+We use two verified facts from~\cite{earlier}. A closed normal proof
+exists exactly when \(A\) is provable. Also, the costs of these proofs
+are bounded exactly when the set of normal inhabitants is finite.
+For the second fact, lift every cover to variable positions with
+de Bruijn levels and erase types and mode changes. Conversely each
+inhabitant has such a proof. Its rule count lies between term size and
+twice term size, since changes of mode cannot be consecutive. At
+bounded size only finitely many closed terms with levels exist.
+The same finiteness equivalence holds for proof shapes with any fixed
+observation of types, including complete type erasure with the rule
+tree retained.
+
+\subsection{Cutting at one position}
+
+A \emph{control} \(p=(a,k,b)\) specifies the newest free type, the mode
+\(k\in\{\neut,\norm\}\) and the goal. All types used in the following
+grammar belong to \(E\). A \emph{layer tree} at \(p\) produces a word
+\(X\) of types of neutral holes. Write \(D(a,k,b;X)\). Its cost is
+one plus the sum of the costs of its immediate children. Emitting a
+hole has no further cost. Juxtaposition concatenates words.
+\[
+\begin{gathered}
+ \frac{}{D(a,\neut,a;\epsilon)} \qquad
+ \frac{D(a,\neut,b;X)}{D(a,\norm,b;X)}
+ \\[6pt]
+ \frac{D(a,\norm,u;Y)}{D(a,\neut,b;[u\to b]Y)}
+ \qquad
+ \frac{D(a,\neut,u\to b;X)\quad D(a,\norm,u;Y)}
+      {D(a,\neut,b;XY)}
+\end{gathered}
+\]
+In both application rules we require \(u\to b\in E\).
+The remaining rule is
+\[
+ \frac{D(c,\norm,b;[t_1,\dots,t_j])\quad
+        (D(a,\neut,t_i;X_i))_{i\in J}}
+      {D(a,\norm,c\to b;X_1\cdots X_j)}
+ \qquad \varnothing\ne J\subseteq\{1,\dots,j\},
+\]
+where \(X_i=[t_i]\) for \(i\notin J\). Call the first child the
+\emph{base}, its output positions \emph{slots}, and the other children
+\emph{continuations}. Selection is simultaneous. A hole created by
+a continuation cannot be selected again at this rule.
+
+A filling of \(X\) over \(z\) supplies a neutral proof for each hole,
+with the indicated result type. Its proof contexts form an ordinary
+cover of \(z\) by all the premises together. Every position of \(z\)
+occurs at least once. The filling costs the sum of the proof costs.
+An empty filling requires \(z=\epsilon\).
+
+\begin{lemma}[Decomposition]\label{lem:cut}
+A proof of \(k(a::z,b)\) of cost \(n\) over \(E\) exists exactly when
+some \(D(a,k,b;X)\) of cost \(r\) has a filling over \(z\) of cost \(l\)
+with \(n=r+l\).
+\end{lemma}
+
+\begin{proof}
+An ordinary cover can be grouped into consecutive blocks of premises.
+The positions used by each block are taken in their original order.
+Conversely, composing the resulting covers gives a cover of all the
+premises. This includes empty blocks. For two premises the assertion is
+the definition of cover, and repeated grouping gives the general case.
+
+To fill a tree, induct on its rules. A variable needs no filling and
+a mode change passes its filling to its child. At an application split
+the filling between the two blocks. Restore the newest position on the
+right, and also on the left exactly when there is a left child.
+In the other case the first filler is the left proof itself.
+This gives precisely the required ordered cover. At an abstraction
+group the filling by the output blocks \(X_i\). Apply induction to
+each selected continuation, prefixing \(a\) to its block context.
+For each unselected slot keep the supplied proof. These proofs fill
+the base over \(a::z\), since at least one slot was selected. Filling
+the base restores \(c\) as newest, and abstraction removes it.
+
+For the converse use strong induction on proof cost. At an application
+the first position is on the right. If it is also on the left, decompose
+both premises. Otherwise keep the left premise as one neutral filler.
+At an abstraction decompose the body at \(c\). Its fillers together
+cover \(a::z\). Select exactly the fillers using the first position of
+this cover. Decompose each of them at \(a\), which is possible because
+each has smaller cost than the original abstraction. This argument
+uses positions even if \(a=c\) or \(a\) occurs in \(z\). The remaining
+fillings cover \(z\). The variable and mode cases are immediate.
+All groupings preserve the cost sum.
+\end{proof}
+
+A closed proof must begin with an abstraction. After removing it there
+are no older positions. No neutral filler can have empty context.
+Thus for \(A=a\to b\) we seek exactly \(D(a,\norm,b;\epsilon)\),
+and the closed proof costs one more. Atomic targets have no proofs.
+
+\section{A finite pump at arbitrary order}\label{sec:pump}
+
+A point \((p,X)\) consists of a control and its output word.
+Write \((p,X)\preceq(p',Y)\) when \(p=p'\), the same types occur
+in \(X,Y\), and the count of each type in \(X\) is at most its count
+in \(Y\). A point is productive if it has a layer tree with exactly
+that output. An edge from a point to its parent is an instance of
+one grammar rule with a distinguished child, together with finite
+witnesses for all other children. The distinguished child has the
+given input point. The parent point records the actual word resulting
+from this rule. In particular an edge through a continuation reserves
+a specific selected slot in an actual base. A path of positive length
+is a finite nonempty sequence of such edges, read upwards.
+
+\begin{definition}\label{def:pump}
+For \(A=a\to b\) a pump consists of a productive point \(P\) with
+its tree, a positive length path from \(P\) to \(Q\) with
+\(P\preceq Q\), and a possibly empty path from \(Q\) to
+\(((a,\norm,b),\epsilon)\). There is no pump at an atom.
+\end{definition}
+
+\begin{lemma}[Lifting]\label{lem:lift}
+For an edge \(P\to Q\), any tree at a point above \(P\) in
+\(\preceq\) yields a strictly costlier tree at a point above \(Q\).
+\end{lemma}
+\begin{proof}
+Mode changes, applications and edges through selected continuations
+only combine the new output with fixed words. For an edge through
+the base of an abstraction, assign the old actions to distinct
+matching occurrences in the new base. For each extra occurrence
+copy an old action on that type, whether passing it or supplying a
+continuation. Such an action exists by equality of supports. These
+copies can add only output types already present in the old result.
+All old output counts are retained, and a selected slot remains
+selected. The rule adds a node in every case. The order of the
+resulting holes may change. No live context has been permuted.
+\end{proof}
+
+\begin{example}\label{ex:iter}
+Take \(F=p\to p\) and \(A=F\to F\). A variable at \(p\), a mode
+change, an application emitting \(F\), and a mode change give the
+point \(((p,\norm,p),[F])\) at cost four. Repeat the last two rules
+to obtain \(((p,\norm,p),[F,F])\). The abstraction with this base
+selects both slots, using a variable of type \(F\) at each. This
+reaches the root point with empty output. On repetition it selects
+all copies. The corresponding closed iterators with \(j\ge1\)
+applications have cost \(3j+4\). The certificate works for any
+type \(p\).
+\end{example}
+
+\subsection{A computable bound}
+
+The length of a layer output never exceeds the cost of its tree.
+Only an application can introduce a new hole directly. At an
+abstraction the final length is at most the base length plus the
+sum of continuation lengths. Thus if the largest child costs \(s\),
+an abstraction has at most \(s\) continuations. For all rules the
+parent cost is at most
+\[
+             g(s)=(s+1)^2,
+\]
+taking \(s=0\) at a leaf. In particular, the number of slots need
+not have an independent bound.
+
+Form a search tree of lists of points, starting at the empty list
+with budget zero. At budget \(t\), extend by any point over \(E\)
+of output length at most \(g(t)\) that is above no earlier point.
+The new budget is \(g(t)\). This is a finite computation. Each node
+has finitely many successors. On any infinite branch we could thin
+to constant control and support, then to nondecreasing counts in each
+of finitely many coordinates, by Dickson's lemma. This gives a
+forbidden pair. Finite branching therefore gives a finite tree.
+Let \(C(E)\) be its largest budget and put
+\begin{equation}\label{eq:cut}
+                         K(A)=C(E)+1 .
+\end{equation}
+Enumerating subformulas with repetitions gives the same maximum.
+
+\begin{proof}[Proof of \cref{thm:finite}]
+By \cref{lem:lift}, iterate the positive length path of a pump, then
+follow the suffix to the root. At the root comparison with the empty
+word forces empty output. Each traversal strictly increases the cost,
+so \cref{lem:cut} gives unbounded closed costs.
+
+Conversely in a tree for the body of a closed proof, descend repeatedly
+to a most costly child. Read the points from the leaf upwards.
+If an earlier point is below a later point, take its subtree, the
+intervening edges and the remaining edges to the root. This is a pump.
+Otherwise the list occurs in the search tree. Its successive budgets
+bound the costs by induction using \(g\), starting with the leaf cost
+one. The body costs at most \(C(E)\), hence the closed proof costs
+at most \(K(A)\). Unbounded costs imply a proof above this threshold.
+The equivalence with infinitude now follows from the cost criterion.
+
+Finally a finite bottom-up tree automaton counts nodes up to saturation
+at \(K(A)+1\). The verified intersection decision of~\cite{earlier}
+tests existence of a closed proof accepted at this saturated value.
+A negative answer gives finiteness, including the empty case.
+\end{proof}
+
+\subsection{A growing context at order three}
+
+For distinct atoms \(p,q,r,s\), put
+\[
+\begin{aligned}
+ F&=(p\to q\to r)\to r,& G&=s\to r,\\
+ C&=s\to p\to q\to s,& H&=p\to q\to s .
+\end{aligned}
+\]
+Consider \(F\to G\to C\to H\to r\), with the four variables
+\(f,g,c,h\) in this order. Use \(n\) nested occurrences of
+\(f(\lambda x_i y_i.\,\cdot\,)\), introducing
+\(x_i:p,y_i:q\) for \(i=1,\ldots,n\) from outside in. End with
+\(g\,w_n\), where
+\[
+       w_1=h\,x_1\,y_1,\qquad w_{i+1}=c\,w_i\,x_{i+1}\,y_{i+1}.
+\]
+For \(n\ge2\) all four outer variables occur, and the right argument
+always carries the newest used position. At \(g\,w_n\) all \(2n\)
+inner variables are live.
+
+In fact these are all the inhabitants. Inspect the available head
+types. No neutral suffix supplies a missing outer abstraction
+or either abstraction in an argument of \(f\). An \(r\)-body
+therefore iterates \(f\) until it uses \(g\), and the \(s\)-argument
+must be a chain of \(c\)'s starting at \(h\). The successive
+\(p,q\) arguments in this chain have strictly increasing binder
+levels. Each is at least as recent as all preceding arguments,
+and neighboring types differ. Since all inner variables must occur,
+this exhausts them in their original order. The chain uses \(c\)
+exactly \(n-1\) times. The cost of \(w_n\) in normal mode is
+\(8+9(n-1)\). Adding \(g\), the \(n\) enclosing applications with
+their two lambdas each, and the four outer abstractions yields
+\(14n+6\). This calculation is an example by hand. The decision
+does not require a repeated exact live context.
+
+\section{Hardness at order three}\label{sec:hard}
+\subsection{Comprehensive expansive reachability}
+
+We use Schmitz's source problem~\cite[Proposition~5.1]{schmitz}.
+An ordinary branching vector addition system with states (BVASS)
+has a finite set of rules, states and coordinates. From a configuration
+\((q,v)\) its listed rules permit the following moves towards the
+leaves, with vectors in \(\vecn^d\) and \(e_i\) the \(i\)th unit.
+\[
+\begin{aligned}
+ +(q,i,r)&:\quad (q,v)\longrightarrow (r,v+e_i),\\
+ -(q,i,r)&:\quad (q,v+e_i)\longrightarrow (r,v),\\
+ \hd{split}(q,r,t)&:\quad (q,v+w)\longrightarrow (r,v),(t,w).
+\end{aligned}
+\]
+At every state expansion also permits
+\((q,v+e_i)\longrightarrow(q,v+2e_i)\).
+Given root state \(q_0\) and leaf state \(\ell\), we seek a finite
+tree from \((q_0,0)\) with every leaf \((\ell,0)\), using every
+listed rule at least once. Expansion carries no such obligation.
+This problem is \(\dexp\)-hard. The construction in
+\cite[\S5.1, Figure~2]{schmitz} includes a fresh initial increment,
+so this holds also with at least one increment.
+
+Give states, coordinates and a marker disjoint atomic names
+\(Q_q,T_i,D\), respectively. Introduce one variable for each rule,
+with the following type.
+\begin{equation}\label{eq:heads}
+\begin{aligned}
+ +(q,i,r)&\quad\mapsto\quad (T_i\to D\to Q_r)\to Q_q,\\
+ -(q,i,r)&\quad\mapsto\quad T_i\to Q_r\to Q_q,\\
+ \hd{split}(q,r,t)&\quad\mapsto\quad Q_r\to Q_t\to Q_q .
+\end{aligned}
+\end{equation}
+The disjoint atom ranges and arrow shapes make the rule codes injective
+and separate them from the two auxiliary heads below.
+List the distinct rules once each, in arbitrary order. In newest-first
+order the context is
+\[
+      D,\quad D\to D\to D,\quad D\to Q_\ell,\quad
+      \text{the list of rule types}.
+\]
+Call the second and third variables \(\hd{pack}\) and \(\hd{stop}\).
+Abstract from \(Q_{q_0}\) over this context starting at its newest
+end. Thus the domains of the resulting type \(A_B\) read from left
+to right in reverse context order. The state and counter encoding
+follows the reduction for implicational relevance logic
+in~\cite[\S5.3]{schmitz}. Markers let both branches of a split use
+the newest position and let a decrement take an older token first.
+
+\begin{proposition}\label{prop:hard}
+The following are equivalent for this encoding.
+\begin{enumerate}
+\item A comprehensive expansive tree exists.
+\item \(A_B\) is provable.
+\item \(A_B\) has infinitely many normal inhabitants.
+\end{enumerate}
+The output has order at most three, exactly three if there is an
+increment, and has linear binary weight.
+\end{proposition}
+
+\begin{proof}
+We first turn a successful tree into proofs of arbitrarily large cost.
+At a subtree of state \(q\), vector \(v\) and set of used rules \(U\),
+ask for a normal proof of \(Q_q\) in the following exact context.
+There is one newest marker, then any word of markers and counter
+atoms with counts \(v\), then \(\hd{pack},\hd{stop}\), then exactly
+the rule variables of \(U\) in their original order. The assertion
+holds for every such word and every requested lower cost.
+
+At a leaf the word contains only markers. Include the distinguished
+newest marker, so even an empty word gives a nonempty list.
+Starting with the oldest marker \(x\), form \(\hd{pack}\,x\,x\). The result \(w\) can be
+replaced by \(\hd{pack}\,w\,x\) as many times as desired. Continue
+by packing with each remaining marker in order from older to newer.
+Apply \(\hd{stop}\) to the result. Every application uses the newest
+free position on the right.
+
+At an increment the recursive proof has a fresh newest marker,
+the new counter and then the old context with its original newest
+marker, restricted to the child rule set. Abstract first the fresh
+marker and then the counter. This yields the argument in the first
+line of \cref{eq:heads}. It still uses the old marker, which is more
+recent than any rule head. At a decrement remove a counter occurrence
+from the word. Apply the rule head to this occurrence, then to the
+recursive proof on the remaining word. The counter is newer than
+the head and older than the newest marker. In a split distribute the
+counter occurrences to give the two required counts and share the
+markers. Apply the rule head to the first recursive proof and then
+to the second. The newest marker occurs in both. In each case the
+rule positions combine by union, sharing an already used head.
+The order of all retained positions is unchanged.
+
+For expansion duplicate one available counter adjacently, apply
+induction and identify the two adjacent equal positions in the proof.
+Adjacent contraction preserves the rule tree and cost
+\cite[\S10]{earlier}. Indeed at each application merge the two
+assignments by union, identifying both copies in a child if necessary.
+Their adjacency preserves order, and the newest position is still on
+the right when required. Abstractions retain their own distinct first
+position. This finishes the induction. At the root take the word empty
+and abstract the whole context. Unbounded costs give infinitude, which
+implies provability.
+
+For the converse, open the outer abstractions of a normal proof.
+If a remaining arrow is proved neutrally, apply its proof to a fresh
+newest variable and change mode. This gives the same open body goal
+as removing an abstraction, so eta-short proofs are included.
+For a context let \(v\) count counter positions and \(U\) collect
+its rule heads. Interpret a type \(X\) at \((v,U)\) by a predicate
+\(M_X(v,U)\). For \(D\) require \((0,\varnothing)\), for \(T_i\)
+require \((e_i,\varnothing)\), and for \(Q_q\) require a tree from
+\((q,v)\) ending at \((\ell,0)\) with exactly the set \(U\) of listed
+rules used. Put
+\[
+ M_{X\to Y}(v,U)\quad\Longleftrightarrow\quad
+ \forall w,V\ \bigl(M_X(w,V)\Rightarrow M_Y(v+w,U\cup V)\bigr).
+\]
+Each predicate is preserved when \(v'+2e_i\) is replaced by
+\(v'+e_i\). At states this is expansion, at markers and tokens the
+premise is impossible, and for arrows use induction on the codomain.
+On an ordinary cover the sum of premise counts contracts to the joint
+counts by these moves. The rule sets combine by union.
+
+Every context head satisfies its interpretation on its singleton
+context. For an increment, instantiate its argument predicate with
+a unit counter and then an empty marker. This supplies the successor
+tree, to which the increment is prepended. The other two clauses
+prepend the indicated rule directly. Packing preserves the empty
+pair and stopping gives a leaf. For a formal induction on normal
+proofs, observe that every argument type on the right spine of
+any available head is an atom or an arrow chain with domains only
+markers or counters. This property persists on adding such a domain.
+Thus the normal goals reached from the state goal can introduce only
+these two kinds of variables. A lambda consequently implements the
+universal implication above, since its domain forces one specific
+resource pair. A neutral application uses the arrow interpretation
+and the contraction just proved. Variables and mode changes preserve
+the assertion. The open body therefore gives the required tree at
+zero with every rule used.
+
+It remains to check the encoding. A rule list represents a set, so
+duplicates may be removed before translation. Number the three sorts
+of atoms \(2q+1,2i+2,0\). A rule type has order at most two, and
+exactly two for an increment. All other head types have order at
+most one. Write \(\lambda(j)=1+\lfloor\log_2\max(1,j)\rfloor\)
+for binary digit count. Sum the digits of the root, leaf and three
+identifiers in each rule, adding two tag bits per rule, to obtain
+\(B_{\rm in}\). Give an atom of index \(j\) weight \(1+\lambda(j)\)
+and each arrow weight one in addition to its children. Then
+\[
+                   \operatorname{bits}(A_B)\le4B_{\rm in}+20 .
+\]
+Each identifier gains at most two digits, and each rule type together
+with its outer arrow costs at most four times its record weight.
+The remaining three domains, arrows and final state obey the displayed
+bound. With delimiters the bit length stays linear up to a constant.
+A deterministic bit machine can remove duplicate rules by pairwise
+comparison, reverse their order and emit the fixed patterns in polynomial
+time.
+\end{proof}
+
+In the formal source the coordinates range over natural numbers, with
+vectors given by functions on this range. The correspondence with the
+finite problem is direct. Extend a finite vector by zero. Conversely
+follow a successful tree downwards from zero. Only the prescribed rules
+occur, expansion needs a positive coordinate, and a split cannot create
+a nonzero part of a zero coordinate. Thus all coordinates outside the
+finite system stay zero. The same inspection restricts the states.
+This identification and the source hardness theorem are external to
+the formal reduction.
+
+For an example use \(+(0,0,1)\), \(\hd{split}(1,2,2)\) and
+\(-(2,0,3)\), with root zero and leaf state three. After increment
+expand once. The split then gives both children a unit to decrement.
+In the proof the two uses of the counter collapse onto one binder.
+Had we omitted the expansion and required exact nonsharing
+consumption, the single unit would not have sufficed.
+
+\Cref{prop:hard} gives hardness for provability and infinitude.
+On these outputs a negative instance has an empty language.
+The complement of any \(\dexp\) language is in the same class.
+Reducing that complement to the source problem therefore gives
+hardness for finiteness, on the very same order range.
+
+\section{Demands on the output}\label{sec:demand}
+
+We now give the upper bound. Throughout the rest of the proof
+\(n=\wt{E}\ge1\) and \(q=2n^2\) bounds the number of controls.
+Identify a word of holes with its vector of multiplicities when
+testing availability. The rules inspect only individual slot types,
+so assignments to distinct occurrences can always be made on the
+actual word. This use of counts follows the ordered decomposition of
+\cref{lem:cut}.
+
+\begin{definition}
+A demand \((p,S,v)\), with \(S\subseteq E\) and \(v\in\vecn^S\),
+asks for a layer tree at \(p\) whose output is supported inside \(S\)
+and dominates \(v\) componentwise. Its norm is
+\(\wt{v}=\sum_{t\in S}v_t\). We call \(S\) the allowed set and
+the output vector the stock. We ask both whether the demand is
+realizable and whether the costs of its realizations are unbounded.
+\end{definition}
+
+For a closed arrow type the initial demand has \(S=\varnothing\)
+and norm zero. An allowed set can contain unused types.
+Going down a tree, keep \(S\) at each child except possibly the
+base of an abstraction. If that base has output \(T\), use
+\begin{equation}\label{eq:enlarge}
+                   S'=S\cup\supp(T)
+\end{equation}
+there. Every slot of a type in \(S'\mathbin{\backslash} S\) has to be selected.
+Hence at a parent with newest type \(a\), each such \(t\) admits a
+continuation at \((a,\neut,t)\) under \(S\), with lower vector zero.
+Call this existence condition a \emph{guard}. Along any descending
+path the allowed set increases strictly at most \(n\) times.
+
+\subsection{One rule at a time}\label{sec:local}
+
+To derive a demand of norm \(m\), use the controls of the grammar
+and the following conditions. A credit assigns some of the requested
+output units to a child or an emitted hole.
+\begin{itemize}
+\item A variable requires control \((a,\neut,a)\) and \(v=0\).
+A mode change passes the demand unchanged to its neutral child.
+\item An application with two children distributes \(v\) as their
+sum. With only a right child the emitted type \(u\to b\) must belong
+to \(S\), even if it receives no credit. Credit it with zero or
+\(e_{u\to b}\) and pass the remainder to the child.
+\item For an abstraction choose \(S'\supseteq S\) and require every
+guard for \(S'\mathbin{\backslash} S\). Specify at most \(m+1\) slots of types
+in \(S'\), called the nominal slots. At least one must be selected.
+For each unselected slot require \(t\in S\) and credit zero or \(e_t\).
+For a selected slot require a continuation at \((a,\neut,t)\) under
+\(S\) with demand its assigned vector. The credits sum to \(v\).
+The base under \(S'\) must cover the multiplicities of all nominal
+slots.
+\end{itemize}
+
+\begin{lemma}\label{lem:one}
+These conditions are sound and complete for finite tree existence.
+Each child demand has norm at most \(m+1\). A specified actual child
+may be retained in the justification, even with zero credit.
+\end{lemma}
+\begin{proof}
+In an abstraction match the nominal slots to distinct actual base
+positions. Unmatched positions in \(S\) can pass, and the others
+can use copies of guards. This realizes the advertised demand.
+Conversely take \cref{eq:enlarge} for the actual tree. Trace the \(m\)
+requested output units to their slots. Keep those slots and one
+selected slot if necessary. If a selected continuation has been
+specified, keep its slot as the possible extra. The guards exist
+by the actual selections, and each can be proved by a smaller tree.
+The base is always a child. The other rules give the claim directly.
+A guard alone cannot witness that a particular child occurs, since
+a guessed \(S'\) may include a type absent from the base.
+\end{proof}
+
+\subsection{Paths at one allowed set}
+
+Fix \(S\), \(d=\wt{S}\), and follow a path upwards along edges
+whose two endpoints have this same allowed set. Keep witnesses for
+the other children. In this analysis an edge fixes the controls and
+actions. On a different stock the actions may be matched to different
+occurrences. There are two forms of transition.
+\begin{enumerate}
+\item An additive edge sends \(x\) to \(x+C\) with \(C\ge0\).
+This includes entering an abstraction through a continuation. A
+particular selected slot in the fixed base is reserved for the path.
+All contributions except that continuation give \(C\).
+\item Entering an abstraction through the base chooses a nonempty
+multiset of operations \((t,C)\). An operation consumes one slot of
+type \(t\in S\) and supplies the output \(C\) of a continuation
+for \(t\) under \(S\). If their source counts are \(u\) and their
+outputs sum to \(W\), the step requires \(u\le x\) and gives
+\(x-u+W\). All sources must be present \emph{before} the step.
+Every other position passes.
+\end{enumerate}
+The two controls of a base edge determine the abstraction and thus
+its available operations. There are at most \(q^2\) such kinds of
+edges for fixed \(S\). The set of possible \(C\)'s can be infinite.
+A particular choice on an edge works on every larger stock, carrying
+the surplus through unchanged.
+
+We use two different permissions when shortening paths. To preserve
+a cost comparison in a given tree, retained base steps may take a
+nonempty submultiset of the actual operations, each occurrence used
+at most once. Later, to construct some loop of bounded weight, we may
+copy any available operation arbitrarily often subject to the source
+requirement. Independence of the continuations justifies this second
+permission.
+
+\section{A bounded table for existence}\label{sec:exist}
+
+\begin{lemma}[Shortening a path]\label{lem:path}
+Suppose a path at fixed \(S\) from a given control and stock reaches
+a specified control with stock covering a demand of norm at most \(m\).
+A subsequence of edges, possibly empty, with the first permission
+above suffices. Its length is at most \(H_d(m)\), where
+\[
+\begin{aligned}
+ H_0(m)&=q,\\
+ h&=H_{d-1}(m),\qquad B=m+h(m+h+1)+1,\\
+ H_d(m)&=q B^d+h \qquad (d\ge1).
+\end{aligned}
+\]
+\end{lemma}
+
+\begin{proof}
+More generally, test only \(d\) coordinates, ignoring the others
+both for enabling and for the final demand. Operations from ignored
+sources still count towards nonemptiness. With no tests erase loops
+in the sequence of controls. In positive dimension cut at the first
+stock with some tested coordinate at least \(B\). Before this cut
+there are at most \(qB^d\) distinct pairs of control and tested
+stock. Erase intervals between equal pairs. If there is no cut we
+are done. Otherwise the bound includes the step reaching the cut,
+which is kept unchanged. A cut at the starting stock is allowed.
+Drop the large coordinate from the tests in the suffix and apply
+induction.
+
+Trim the resulting shortened projected run backwards. At each base
+step trace the units demanded at its output. Keep operations supplying
+such units and keep one operation if otherwise none would remain.
+Units traced to passing positions require those positions to be
+present. For each retained operation also request its own distinct
+input when its source is tested. These requests can all be met in
+the projected run just obtained, since passing positions and consumed
+positions there are disjoint. At an additive edge subtract what
+the constant supplies, flooring at zero. The demanded norm increases
+by at most one per step. Consequently at most \(m+h+1\) operations
+per step are needed in this suffix. The restored coordinate starts
+at least at \(B\), enough for all these consumptions and its final
+demand, even if all gains in that coordinate are ignored. All other
+tested demands are met by the backwards construction.
+\end{proof}
+
+Put \(H(m)=\max_{0\le d\le n}H_d(m)\) and \(f(m)=m+H(m)+1\).
+Write \(f^{[j]}\) for \(j\)-fold iteration.
+
+\begin{lemma}\label{lem:exist}
+A realizable demand of norm at most \(m\) has a finite derivation
+by \cref{sec:local} using only norms at most \(f^{[n+1]}(m)\).
+\end{lemma}
+\begin{proof}
+Take a minimum-cost layer tree realizing the demand, and assign
+allowed sets by \cref{eq:enlarge}. The region downwards from the
+root with unchanged \(S\) has every path of length at most
+\(H(m)\). Indeed, shorten any longer path upwards by \cref{lem:path}
+while retaining the lower subtree. Each skipped edge saves at least
+one node, and the retained edges can discard side children without
+duplicating any. The root demand is still met, contradicting minimality.
+
+Assign credits within this region using \cref{lem:one}. At depth \(j\)
+the norm is at most \(m+j\). This includes guard proofs, for which
+actual continuations in the same region are available. On a strict
+increase, the base norm is at most \(f(m)\). Start afresh at that
+demand with fewer possible strict increases. Formally, induct on
+\(n-\wt{S}\) and within the region on the original finite subtree.
+The bound is \(f^{[n-\wt{S}+1]}(m)\). No minimum-cost assertion is
+needed across a strict increase, where changed surplus may require
+copying guards.
+\end{proof}
+
+For queries of norm at most \(M\), saturate the one-step rules from
+the empty relation up to norm \(U=f^{[n+1]}(M)\), discarding larger
+instances. Each inserted row has a finite witness.
+\Cref{lem:exist} gives completeness on the requested range.
+
+A local table avoids guessing an ordered sequence of \(m+1\) slots.
+For each choice of \(S'\), first test the guards. Starting at zero,
+record the pair of nominal multiplicity and accumulated credit
+vectors and a bit for having selected a slot. Each update adds a
+single slot, looking up its continuation demand if selected.
+Accept at any length from one through \(m+1\) if the credit is
+\(v\), the bit is true and the base demand is present. The count vector itself records the length.
+The same construction can reserve a specified slot or record one
+marked child by extra bits.
+
+For example, let \(F=s\to r\), \(G=p\to q\to s\) for distinct atoms
+and take \(E\) from \(F\to G\to p\to q\to r\). At control
+\((p,\norm,q\to r)\) consider the demand \(e_F+e_G\) under
+\(\{F,G\}\). In \(\lambda y^q.f(g\,x\,y)\), with \(x:p\), the
+base at \(q\) emits \([F,q\to s]\). Pass \(F\) and process the
+other slot at \(p\), emitting \(G\). These two slots already meet
+the demand. Requiring exactly three slots would lose this witness.
+
+All tables use a constant number of controls, subsets, flags and
+vectors per entry. Even scanning the entire table for every lookup,
+testing all tuples of a fixed number of entries and repeating until
+stable takes time polynomial in \(q,2^n,(U+2)^{O(n+1)}\), using
+binary arithmetic. The recurrence gives
+\begin{equation}\label{eq:height}
+ H_d(m)\le(q+m+3)^{2^{O((d+1)\log(d+2))}} .
+\end{equation}
+Indeed one dimension multiplies the previous power exponent by at
+most \(O(d+1)\), absorbing constants into the base. Iterating \(f\)
+at most \(n+1\) times multiplies these exponents, leaving their
+binary length polynomial in \(n\). Thus if \(M\) is at most doubly
+exponential in the input length, the same holds for \(U\) and the
+time bound. For provability \(M=0\) suffices.
+
+\section{Finding a useful loop}\label{sec:mark}
+
+For a path at fixed \(S\) the effect of an edge is \(C\) or \(W-u\).
+It is independent of its input, once the operations are specified.
+A \emph{self-covering loop} is a positive length path back to the
+same control, enabled at its initial stock, with componentwise
+nonnegative total effect. A loop is \emph{useful} for \((p,S,v)\)
+if it starts at \(p\) on the stock of an actual tree realizing
+this demand. Equality of the final and initial stocks suffices,
+since traversing any edge adds a node. Iteration preserves the demand
+and gives unbounded costs.
+
+These loops concern allowed sets. At the two endpoints the actual
+supports may differ. This is safe because surplus slots can pass
+throughout a segment at fixed \(S\). Extending the segment to the
+root requires the guards at increases in the downward direction.
+
+\begin{lemma}\label{lem:marked}
+If a demand of norm at most \(m\) has unbounded costs, there is a
+chain of one-step justifications from that demand to a demand with
+a useful loop. At each step one required child is marked to continue
+the chain. A marked continuation occupies a nominal slot. The chain
+and its immediate side demands have norms at most \(M_0=f^{[n+1]}(m)\).
+Conversely such a chain, with realizable side demands, implies
+unbounded costs.
+\end{lemma}
+
+\begin{proof}
+In an unbounded family, follow a largest child down to a leaf in
+each tree. Read the controls, allowed sets and output vectors from
+leaf to root. The lengths are unbounded, since \(g\) bounds the
+next cost in terms of the previous one. At each distance from a leaf
+there are only finitely many possible records by the same estimate.
+If no list contained two records in order with equal control and
+allowed set and nondecreasing vector, their prefix tree would have
+an infinite branch contradicting Dickson's lemma. In the interval
+between such records the allowed set must be constant, by monotonicity.
+This gives a loop. Its upper endpoint is productive and the loop
+can be traversed again from there, since the upper stock dominates
+the lower.
+
+Mark that upper endpoint. Decompose the path from the root to the
+mark into at most \(n+1\) segments with constant allowed set,
+separated by strict increases. Shorten the first segment upwards
+from its original lower stock by \cref{lem:path}, keeping its upper
+demand. Pass credits down the shortened segment. The distinguished
+child is retained at each step by \cref{lem:one}, reserving the
+actual slot if the path follows a continuation. The resulting
+lower demand can be met by the original lower tree. At a strict
+increase pass the nominal demand to the marked base. Its original
+stock covers that demand. Repeat on the next segment from its
+original endpoints. These backwards requests ensure that any
+later covering replacement still works. The final demand is
+covered by the original upper stock of the loop, giving usefulness.
+By \cref{lem:path,lem:one}, each segment with its following step
+increases the bound from \(t\) to at most \(f(t)\).
+
+Conversely a useful loop gives unbounded costs. Propagate this
+property up a marked step by choosing a large witness for the
+actual marked child and using ordinary witnesses for the others.
+In particular a selected slot carrying the mark must occur, even
+if that child contributes no credit. The cost at the parent is
+strictly larger. This proves the converse by induction.
+\end{proof}
+
+We still need a numerical bound on the search for a useful loop.
+We use dimension induction and short solutions of integer inequalities,
+as in the work of Demri, Jurdziński, Lachish and Lazić on branching
+vector addition systems~\cite{djll}. Here one edge can consume an
+unbounded number of sources in parallel. Sequential reuse of the
+outputs would alter the rule. We account for individual operations
+as well as edges.
+
+\section{A bound on loop weight}\label{sec:bound}
+\subsection{A one-sided integer estimate}
+
+The following bound is a form of \cite[Theorem~12]{djll}, using
+\(m+1\) for strict input inequalities and multiplying the bounds
+on support and entries. We include a proof to specify a computable
+recurrence for our tables.
+
+\begin{lemma}\label{lem:integer}
+Let \(A x\ge b\) be a finite system of \(k\) integer rows with
+\(A_{ij}\ge-m\), \(b_i\le m\) and \(m\ge2\). If there is a
+nonnegative integer solution, there is one of norm at most
+\(U_k(m)\le m^{2^{O((k+1)^2)}}\). There is no upper bound assumed
+on the positive entries or on the number of columns.
+\end{lemma}
+
+\begin{proof}
+Put \(U_0(m)=1\). For \(k>0\) set
+\[
+\begin{aligned}
+ W&=U_{k-1}(2m),\qquad L=m(1+W),\\
+ U_k(m)&=1+W+\bigl((2L+1)^k+k+1\bigr)(k+1)k!\,L^k .
+\end{aligned}
+\]
+Restrict to the columns in the support of one solution. If
+\(b_i\le-mW\), omit row \(i\) and apply induction with parameter
+\(2m\). A solution of norm at most \(W\) covers the omitted row.
+If \(A_{ij}\ge L\), commit to one copy of column \(j\), subtract it
+from the right sides and omit row \(i\). The reduced problem is
+feasible by the support restriction, and its right sides are at
+most \(2m\). Restoring the column after induction covers the omitted
+row since \(L-mW=m\). Otherwise every entry and right side has
+absolute value at most \(L\).
+
+Combine identical columns, append the slack columns \(-I\) and
+the final column \(-b\), and call this matrix \(R\). Choose a
+nonnegative integral kernel vector \(z\) of minimum sum subject to
+having last coordinate one. Such vectors encode solutions.
+There are at most \(J=(2L+1)^k+k+1\) coordinates.
+
+We can decompose \(z\) as a nonnegative real combination of at most
+\(J\) nonnegative integral kernel vectors of norm at most
+\((k+1)k!L^k\). To see this, choose a nonzero nonnegative kernel
+vector of minimal support inside the current support. The kernel
+restricted to its support has dimension one. Otherwise perturb in an
+independent kernel direction until some coordinate becomes zero,
+leaving a nonzero vector of smaller support. Thus the support has
+size at most \(k+1\), and the signed maximal minors of independent
+rows on it give a generator oriented nonnegative. The determinant
+expansion gives the stated bound. A zero column uses its unit vector.
+Subtract the largest possible real multiple of the generator and
+repeat, losing at least one position each time.
+
+If a coefficient in the decomposition is at least one, its generator
+lies below \(z\). A generator ending in zero could be subtracted
+integrally, contradicting minimality. Otherwise it ends in one and
+itself suffices. If all coefficients are less than one, sum the norm
+bounds. This proves the recurrence. Its logarithm is at most
+\(O((k+1)\log(2m(1+W)(k+1)))\). Iteration gives the claimed
+estimate.
+\end{proof}
+
+\subsection{Projecting the source tests}
+
+Fix \(S\) of size \(d\), the available additive edges and the
+available families of operations at each kind of base edge.
+Use the second permission of \cref{sec:demand}. The weight of a
+walk is its number of edges plus the total number of individual
+operations on base edges. A constant on an additive edge contributes
+only the weight of that edge.
+
+For \(I\subseteq S\) consider the following auxiliary question.
+From a prescribed starting control and stock, take a possibly empty
+prefix, followed by a nonempty loop in control. The loop must visit
+a specified control with stock covering a given demand of norm at
+most \(m\). Either endpoint counts as a visit. Test sources and
+the demand only on \(I\). Outside \(I\) allow arbitrary signed
+stocks, requiring no availability even when choosing many copies
+of an operation. A base edge still needs a nonempty choice.
+Require the net effect of the loop to be nonnegative on \emph{all}
+of \(S\), including ignored coordinates. There is no constraint
+on the effect of the prefix.
+
+\begin{lemma}[Shortening a loop]\label{lem:loop}
+If this problem is feasible with \(i=\wt{I}\), it has a witness
+of weight at most \(P_i(m)\), independently of the starting stock.
+For \(i=d\) one can take
+\[
+             P_d(m)\le(q+d+m+3)^{2^{O((d+1)^3)}} .
+\]
+\end{lemma}
+
+\begin{proof}
+Keep \(q,d,m\) fixed. Set \(P_{-1}(m)=0\) and use the following
+recurrence for \(i=0,\ldots,d\), recomputing the auxiliary numbers
+at each \(i\).
+\begin{equation}\label{eq:loop}
+\begin{gathered}
+ B=m+P_{i-1}(m)+2,\qquad N=qB^d,\qquad R=2dB+2,\\
+ K=10(N+q^2+2)^2,\qquad A=2+KR,\\
+ P_i(m)=P_{i-1}(m)+1+10(K+N+1)R(1+U_{d-i}(A)).
+\end{gathered}
+\end{equation}
+
+\emph{A large tested coordinate.}
+Cut at the first vertex with a tested coordinate at least \(B\).
+If it lies on the loop, move the start of the loop to this vertex.
+Finish the loop and replay the part before the cut. The full effect
+is nonnegative, so that part is enabled with at least its original
+tested stocks. A visit in the replayed part still qualifies. This
+also works for a cut at the last vertex. The walk to the cut now
+serves only as a prefix.
+
+From the cut, remove the large coordinate from \(I\) and apply
+induction. There are at most \(P_{i-1}(m)\) individual operations in
+the shortened suffix. Stock \(B\) pays for every possible consumption
+of the omitted coordinate and the visit demand. In fact all tested
+stocks at the cut may be truncated separately at \(B\). Any truncated
+coordinate can pay unaided for the entire suffix. Unchanged coordinates
+retain the required values. Restoring the tests does not alter the
+chosen loop's full effect.
+
+Shorten the prefix by deleting intervals between repeated pairs of
+control and tested stock before the cut. At most \(N\) edges remain,
+including the crossing edge if any. At any base step with bounded
+tested stocks at both ends, keep the operations with tested sources
+or positive tested outputs. There are at most \(2dB\) of them,
+by the total tested input and final stock. Keep one more if needed
+for nonemptiness. The tested effect is unchanged. At the crossing
+step keep all tested sources, then trace enough additional outputs
+to preserve at least the truncated stock in every tested coordinate.
+At most \(dB\) more operations are needed, plus one if necessary for
+nonemptiness. This uses weight at most \(NR\) for the prefix.
+An additive edge needs no trimming. Ignored coordinates impose no
+condition on this prefix.
+
+\emph{Bounded tested coordinates.}
+This includes \(i=0\), the start of the induction. There are at most
+\(N\) vertices when recording just the control and tested stock.
+Shorten the prefix as above. In each base step of the loop keep as
+essential the operations with tested sources or positive tested
+outputs, adding one if needed for nonemptiness. With its edge this
+costs at most \(R\). Set aside every remaining operation separately.
+Each of these optional operations has an ignored source and zero
+tested output. It can be added at any retained occurrence of its
+base edge kind, in any multiplicity, without changing a tested stock.
+
+In the resulting walk of essential edges protect the required visit,
+one visit to each vertex used, one edge of each base kind used, and
+one edge to ensure positive length. Protect both endpoints of a
+protected edge. Between marks remove simple cycles by successively
+deleting intervals between equal vertices with no internal repetition.
+The remaining walk has length at most \(K\). Indeed there are at most
+\(N+2q^2+5\) marked positions including the ends, and each interval
+has length at most \(N\) after deletion. The removed cycles have
+length at most \(N\) each. The retained walk still visits a vertex
+of each cycle, so any number of copies can be reinserted with the
+same tested stocks. The initial and final tested stocks are preserved,
+even if they differ.
+
+For the \(d-i\) ignored coordinates make a column for the effect of
+each removed essential cycle and of each optional operation. Seek a
+nonnegative integer combination dominating the negative of the
+retained walk's effect on those coordinates. This is feasible since
+the original multiplicities suffice. Each operation consumes only
+one source. Every column entry is at least \(-NR\), and each right
+side at most \(KR\). \Cref{lem:integer} gives a combination of norm
+at most \(U_{d-i}(A)\). Insert those cycles at their surviving
+vertices and the optional operations on protected edges of their
+kinds. The tested visit and tested net effect persist. All other
+coordinates now have nonnegative loop effect too. The total weight
+is at most
+\[
+                  NR+KR+NR\,U_{d-i}(A),
+\]
+within \cref{eq:loop}. The argument only uses the finitely many
+vectors in the witness.
+
+Finally in one recurrence step \(N,R,K,A\) are bounded by powers
+of \(B+q+d+2\) of degree \(O(d+1)\). By \cref{lem:integer} the
+exponent needed for \(P_i(m)\) is at most \(2^{O((d+1)^2)}\) on
+this same base. Composing at most \(d+1\) times gives the estimate.
+\end{proof}
+
+\section{Deciding unbounded cost}\label{sec:unb}
+
+\subsection{Cycles of realizable demands}
+
+A bounded search for a loop might seem to require keeping its
+intermediate stocks. In fact it suffices to keep demands. Set
+\begin{equation}\label{eq:graph}
+\begin{gathered}
+ M_0=f^{[n+1]}(0),\qquad P^*=\max_{0\le d\le n}P_d(M_0),\qquad
+ D=M_0+P^* .
+\end{gathered}
+\end{equation}
+In the maximum each recurrence uses its own total dimension \(d\).
+Build a directed graph whose vertices are the \emph{realizable}
+demands of norm at most \(D\). Use the existence table of
+\cref{sec:exist} for queries through \(D+1\).
+There are two kinds of edges, read from a request to a sufficient
+subrequest.
+\begin{itemize}
+\item For any one-step justification of a vertex, put an edge to
+each actual child demand that is a vertex. All premises must be
+realizable. A continuation needs a selected nominal slot, even for
+zero credit. A guard alone supplies no edge.
+\item At fixed control and allowed set put an edge from \(v\) to \(w\)
+if \(v\le w\) componentwise and \(v\ne w\). This is strengthening.
+\end{itemize}
+
+\begin{proposition}\label{prop:cycle}
+A closed arrow target has infinitely many normal inhabitants exactly
+when its initial demand is a vertex from which a directed cycle is
+reachable.
+\end{proposition}
+
+\begin{proof}
+Any witness at the end of a justification edge can serve as the
+distinguished child. With the other premises fixed, \cref{lem:one}
+builds a strictly costlier parent. In particular a changed base can
+supply extra slots using the guards. Along a strengthening edge a
+witness of the stronger demand already meets the weaker one. Every
+cycle contains a justification edge, since strict strengthening
+cannot cycle. Start with a finite realization of a vertex on the
+cycle and follow the edges backwards around it repeatedly, then
+back to the query. The costs are unbounded.
+
+Conversely, \cref{lem:marked} gives a path of justification edges
+from the initial demand to one with a useful loop. All those demands
+have norm at most \(M_0\). Write the last one as \((p,S,v)\).
+Apply \cref{lem:loop} with all coordinates tested, starting on the
+actual productive stock and requiring the visit \((p,v)\). Initially
+the prefix can be empty. The shortened prefix is a sequence of
+genuine grammar contexts. Rotate the shortened loop to the required
+visit. Its stock \(X\) is productive by applying the prefix and the
+portion up to the visit to the original tree. The rotation is enabled
+by the nonnegative effect as in the proof of \cref{lem:loop}.
+This yields an actual loop of weight at most \(P^*\) starting at
+\(p\) on \(X\ge v\).
+
+Let \(u_j\) count the sources consumed at edge \(j\), zero on an
+additive edge. For a loop of \(r\) edges its weight is
+\(r+\sum_{j<r}\wt{u_j}\le P^*\). Truncate only the initial stock,
+componentwise, to
+\[
+                       b=\min\Bigl(X,v+\sum_{j<r}u_j\Bigr).
+\]
+We have \(b\ge v\). Replay the same operations and additive constants
+numerically from \(b\). In a truncated coordinate \(t\), stock before
+edge \(j\) is at least \(v_t+\sum_{j\le i<r}u_i(t)\), enough for the
+simultaneous source test. Other coordinates are unchanged. The effect
+is unchanged too. Thus the numerical stocks \(y_0,\ldots,y_r\) satisfy
+\(y_0=b\), \(y_r\ge b\), and each is dominated by the corresponding
+actual stock. These numerical stocks need not themselves be outputs
+of trees.
+
+Pass demand \(c_r=b\) backwards along this replay. Given
+\(c_{j+1}\le y_{j+1}\), choose a justification whose distinguished
+child has demand \(c_j\le y_j\). For an additive edge with constant
+\(C\), pass the componentwise positive part of \(c_{j+1}-C\)
+to the path child. Credit the remainder to the contributions making
+up \(C\). When entering from a continuation, retain its actual slot
+and choose the side base's allowed set by \cref{eq:enlarge}.
+The original continuations supply all guards, including any required
+for the distinguished slot type.
+
+For a base edge, trace the requested units to outputs of operations
+or to untouched slots. Keep the operations that received credit and
+one if otherwise none were kept. Demand their distinct sources
+together with the credited passing positions. These are available
+in \(y_j\) before the step, so they give \(c_j\le y_j\). The base
+has the same allowed set \(S\), and all other occurrences can pass.
+In both cases \(\wt{c_j}\le\wt{c_{j+1}}+1\) and the actual tree
+at this point realizes \(c_j\).
+
+The traced norms are at most
+\(\wt{b}+r\le M_0+\sum_{j<r}\wt{u_j}+r\le D\).
+The side queries are at most \(D+1\). This gives a nonempty graph
+path from \((p,S,b)\) to \((p,S,c_0)\) with \(c_0\le b\).
+Strengthen back to \(b\) if needed. From \(v\) we can also strengthen
+to \(b\) if needed, proving reachability of a cycle.
+\end{proof}
+
+\subsection{The bit bound}
+
+\begin{proof}[Proof of \cref{thm:time}]
+The lower bound was proved in \cref{sec:hard}. For the upper bound
+an atomic target is immediate. At an arrow the existence table decides
+provability. Use its saturation limit \(f^{[n+1]}(D+1)\) from
+\cref{lem:exist}. Build the graph of \cref{prop:cycle} by testing
+pairs of vertices. For a justification edge, require the indicated
+child in the rule test. In the nominal slot table a bit suffices to
+record its use as a selected continuation. For a marked base check
+the final slot counts and allowed set against the proposed child.
+The other cases are direct. Ordinary finite graph reachability and
+cycle detection now decide infinitude.
+
+The subformulas can be identified and numbered by polynomially many
+bit operations, with \(n\le N\) for input length \(N\).
+By \cref{eq:height,eq:graph,lem:loop} all numerical bounds above are at most
+\(2^{2^{\mathrm{poly}(N)}}\). They can be computed within that time
+by the displayed recurrences with ordinary integer arithmetic. Even
+expanding the recurrence for \(U_k\) at successive arguments only
+descends \(k\) levels. The tables use \(O(n)\) numerical coordinates
+per index and a constant number of subsets and controls. Their sizes,
+and products of a fixed number of such sizes, remain doubly exponential.
+Updates need only binary additions, comparisons, enumeration of
+indices and a polynomial number of scans in these sizes. In particular
+a whole list of slot choices or a whole walk is never enumerated as
+one index. A deterministic tape machine can store the tables as
+explicit records and find entries by scans, still within the bound.
+Complement the answer on valid inputs to decide finiteness.
+Validation and the order test take polynomial time.
+\end{proof}
+
+\section{Relation to earlier work and limits}\label{sec:limits}
+
+Padovani's decision proof compares blueprints of
+terms~\cite{padovani}. The earlier article develops replacement by
+smaller proofs and intersection with finite tree automata~\cite{earlier}.
+We use its intersection theorem for the threshold test and its
+adjacent contraction theorem for the reduction. The pump itself
+uses the exact calculus and compares pending neutral goals. It is
+independent of the sequent reconstruction discussed in~\cite{earlier}.
+
+Through order two the earlier classification gives NP-completeness
+for provability and infinitude and coNP-completeness for finiteness.
+It uses a specified program model, with a mathematical simulation
+on bit machines. An increment in \cref{eq:heads} already requires a
+domain of order two, raising the whole type to order three.
+Nonregularity of a shape language at order three is compatible with
+decidability of finiteness.
+
+Schmitz proves a double-exponential classification for implicational
+relevance logic and separately discusses ticket entailment
+\cite[p.~15]{schmitz}. The rightmost-use requirement is the extra
+issue in transferring hardness. The upper bound here follows the
+dimension method of Rackoff~\cite{rackoff} and the one-sided estimates
+and cycle arguments of~\cite[Theorem~12 and Lemmas~14--16]{djll}.
+Our base steps may use many independent continuations at once.
+Preserving the sources at the beginning of each step is essential
+in both shortening arguments. Also, a loop of zero effect increases
+proof cost. Unboundedness of the stocks themselves is unnecessary.
+
+The cutoff of \cref{eq:cut} enumerates an enormous finite tree.
+Neither its evaluation time nor the size of a smallest explicit pump
+is bounded here by the table running time. The hardness construction
+uses a varying set of atoms. An open question for this development is
+whether the order-three hardness holds with a fixed finite alphabet.
+A separate verification question is whether one can implement the
+demand table and graph with checked bit costs, starting with a formal
+proof that projection and restoration preserve simultaneous source
+availability.
+
+\section{Verification and reproduction}\label{sec:verify}
+
+We use Lean sources at commit
+\code{3f42d2448e10040ec35b9c3b33f30b7317877463}.
+The following names refer to modules under \code{Ticket/} at that
+revision. A single source importing only Std is supplied in
+\code{standalone/Standalone.lean}.
+
+\subsection{Checked results}
+
+The \code{Ticket.Pump} namespace uses a natural number as height
+fuel for the layer grammar. The fuel is existentially quantified
+in \code{Output}. Every finite family of continuations admits a
+common fuel by taking a maximum. In \code{Layers} and \code{Expose},
+\code{Layer.fill}, \code{expose} and \code{closed_iff} prove the
+two directions of \cref{lem:cut} and the closed form with the root
+cost included. \code{Cover} proves \code{Batch.grow}.
+\code{Edges} defines the finite contexts, including the distinguished
+slot, and proves \code{Edge.lift} and \code{Path.lift}.
+\code{Dickson} checks the controlled enumeration and \code{Heavy}
+the cost estimate.
+
+In \code{Pumping}, \code{pumping} equates infinitude with
+\code{RootPump}, and \code{threshold} gives the strict cost test.
+\code{finite_iff} and \code{infinite_iff} give both Boolean
+specifications. \code{decision} supplies a decision for finiteness
+and \code{finite_shapes} handles every observation of the types.
+\code{iterator_pump} constructs the certificate of \cref{ex:iter}
+for every \(p\). The cost calculations for the two illustrative
+families in \cref{sec:pump} are by hand.
+
+In \code{Ticket.BV}, \code{Vectors} defines the source and target,
+\code{Decode} proves the interpretation, and \code{Stock} and
+\code{Encode} prove realization. The theorem \code{reduction}
+identifies comprehensive reachability with each of provability and
+infinitude for duplicate-free rule lists. Theorems \code{order},
+\code{exact_order} and \code{size_bound} check the order bound,
+the increment case and the binary weights. The latter two are
+in \code{EncodingSize}.
+
+\Cref{thm:finite} is verified in Lean. The table algorithms,
+their correctness and time estimates in \crefrange{sec:demand}{sec:unb},
+the source hardness theorem, the finite-coordinate identification
+and the bit-machine implementation of the reduction are mathematical
+arguments. In particular the full statement of \cref{thm:time} has
+no Lean proof here.
+
+\subsection{Checks}
+
+The command \code{python3 scripts/verify.py} builds with Lean
+4.33.1 and bundled Std, treating warnings as errors. The recorded
+run checked 107 input hashes, replayed 100 modules with Lean's
+kernel, and replayed the combined source from an empty environment
+with \code{leanchecker --fresh}. Both exact reports matched 188
+axiom queries, using only \code{propext}, \code{Classical.choice}
+and \code{Quot.sound} among them. There are no project axioms or
+admitted proofs. All 78 smoke checks passed. These replays both
+use Lean's kernel.
+
+The separate command \code{python3 scripts/check_layers.py} compares
+a search with exact binder-position masks to a search with multisets
+of neutral holes. For all 3,238 types on two atoms with at most five
+arrows, it compared existence at every cost from one through thirteen.
+Twelve additional cases give 298 further comparisons, for 42,392
+in all. They include the growing-context type through 48 nodes,
+where the costs found were 34 and 48, and a variant of the split
+example in which the split returns to its own state in both children.
+Six tests isolate simultaneous replacement. All comparisons agreed.
+These bounded checks establish neither unboundedness nor the complexity
+bound.
+
+A small-cap implementation of \cref{prop:cycle} is in
+\code{scripts/check_demands.py}. It uses the same small norm limit
+for all demands, including side queries. Every cycle found still
+suffices. The full bounds above guarantee completeness.
+With limit two, the proof and cycle flags agreed with an independent
+exact-support search on 5,462 types over two atoms through six
+arrows and 13,998 types over three atoms through five arrows, both
+restricted to order at most two. The ranges overlap. At order three
+it found a cycle for the alternating example of~\cite{earlier} at
+limit two. For the growing-context example it missed even existence
+at two and found a cycle at three.
+
+The TLCA 2 project used Codex for development, mathematical arguments
+and independent internal reviews. There has been no external peer
+review. No claim of priority is made.
+
+\begin{thebibliography}{9}
+
+\bibitem{tlca}
+R.~Hindley.
+\href{https://tlca.di.unito.it/opltlca/opltlcasu9.html}{TLCA open
+problem 2}. In \emph{The Typed Lambda Calculi and Applications List
+of Open Problems}.
+
+\bibitem{padovani}
+V.~Padovani.
+\href{https://arxiv.org/abs/1106.1875v6}{Ticket entailment is decidable}.
+\emph{Mathematical Structures in Computer Science} 23 (2013), 568--607.
+
+\bibitem{earlier}
+TLCA 2 project.
+\href{https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/bd2ab9bac7122552c0633ec8392ea6fa489a99b2/paper/ticket-entailment.pdf}{Deciding
+implicational ticket entailment in Lean 4}.
+13 December 2026. See also the
+\href{https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/359f82c30f30b0d8f445251a56249062bdac2f1c}{checked sources}
+of that edition.
+
+\bibitem{schmitz}
+S.~Schmitz.
+\href{https://doi.org/10.1017/jsl.2015.7}{Implicational relevance
+logic is 2-EXPTIME-complete}.
+\emph{Journal of Symbolic Logic} 81 (2016), 641--661.
+Numbering refers to \href{https://arxiv.org/pdf/1402.0705v4}{arXiv
+version 4}.
+
+\bibitem{rackoff}
+C.~Rackoff.
+\href{https://doi.org/10.1016/0304-3975(78)90036-1}{The covering
+and boundedness problems for vector addition systems}.
+\emph{Theoretical Computer Science} 6 (1978), 223--231.
+
+\bibitem{djll}
+S.~Demri, M.~Jurdziński, O.~Lachish and R.~Lazić.
+\href{https://doi.org/10.4230/LIPIcs.FSTTCS.2009.2317}{The covering
+and boundedness problems for branching vector addition systems}.
+FSTTCS 2009, LIPIcs 4, 181--192.
+See the \href{https://lsv.ens-paris-saclay.fr/Publis/PAPERS/PDF/djll-fsttcs09.pdf}{version with appendix}.
+
+\end{thebibliography}
+\end{document}
