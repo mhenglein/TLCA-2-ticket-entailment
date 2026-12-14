@@ -18,7 +18,7 @@ original checks. That snapshot has 18 modules and 22 axiom queries.
 The [first extensions](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/123efd40060c7df475804be02db4725c14004b09) add sharp forest bounds and minimum search with monitors.
 The [order-boundary edition](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/596d8339a1b9cc22d8ffac75d5f6ccead7901712) added typed examples, nonregularity, a decision on normal inhabitants through order two and the first paper proof of Theorem 13. Its [Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/3f8aeb1b537eee2a2f205901ad9c740c7576924d) checked the supporting structural lemmas. The 13 December edition proves the classification in a precise program model, checks machine hardness, and adds the higher-order results in Theorems 14–16.
 
-The [13 December paper](paper/ticket-entailment.pdf) and [LaTeX source](paper/ticket-entailment.tex)
+The [13 December paper, updated 14 December](paper/ticket-entailment.pdf) and [LaTeX source](paper/ticket-entailment.tex)
 cover this decision proof and the extensions. The proof files are pinned
 at [the Lean revision](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/359f82c30f30b0d8f445251a56249062bdac2f1c).
 For reproduction see the [build commands](README.md).
@@ -27,8 +27,10 @@ For reproduction see the [build commands](README.md).
 
 The [new manuscript](paper/layers.pdf) and [editable source](paper/layers.tex)
 refer to local proof commit `3f42d2448e10040ec35b9c3b33f30b7317877463`.
-This revision builds on the 13 December edition. The original manuscript
-and its assets are unchanged. [Internal review and open questions](reviews/layers.md)
+The [original edition](https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/706f5fd736ea37c180b0873a818df55d842b8812/paper/ticket-entailment.pdf)
+remains available. The 14 December update to the earlier article
+links the pumping paper in the abstract and corrects the open questions.
+Its theorem statements and proof pins are unchanged. [Internal review and open questions](reviews/layers.md)
 cover the proof, the complexity argument and the experiments.
 
 | Result | Checked declarations |
@@ -183,7 +185,7 @@ This is a local development on `codex/tlca-2-20261214` tracked in
 ## 13 December publication record
 
 The proof commit `359f82c` contains the earlier Lean sources and replay receipts.
-The [13 December paper](paper/ticket-entailment.pdf) is built only from
+The [updated decision paper](paper/ticket-entailment.pdf) is built only from
 [editable LaTeX](paper/ticket-entailment.tex), using Tectonic 0.17.0,
 bundle `6ffe055852f8faf66c0acbe1a7fb27f87b869a90bad1204f3bf4d9683f597c7c`.
 [Hashes](checks/paper.sha256) cover the source, PDF and [standalone source archive](paper/ticket-entailment-source.zip). For an authorized publication,

@@ -39,7 +39,7 @@
 
 \title{Deciding implicational ticket entailment in Lean 4}
 \author{TLCA 2 project}
-\date{13 December 2026}
+\date{13 December 2026, revised 14 December 2026}
 \begin{document}
 \maketitle
 
@@ -55,7 +55,9 @@ is coNP-complete. We formalize this classification in a bounded
 list-program model and give the bit-machine simulation on paper.
 At any order we decide finiteness under a finite constraint on runs
 of binder types. Two order-three types show both the reach and the
-limit of this method.
+limit of this method. A
+\href{https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/706f5fd736ea37c180b0873a818df55d842b8812/paper/layers.pdf}{companion paper} removes the constraint
+by a different pumping argument.
 \end{abstract}
 
 \section{Introduction}\label{intro}
@@ -1647,13 +1649,26 @@ grammar. \cref{boundary} allows arbitrarily many live positions.
 The binary pairs of \cref{short} occur already in work on word
 spectra \cite{day}. Our claims concern their use for forests.
 
-\subsection{Open questions}
+\subsection{Subsequent results and open questions}
 Gabbay and Olivetti discuss a Horn fragment with relevant conjunction
 and implication \cite{gabbay}. Schmitz's doubly exponential result
 concerns implicational relevance logic \cite{schmitz}. Neither is
 a complexity upper bound here for unrestricted ticket entailment.
-We have no classification for that question or decision procedure
-for finiteness at arbitrary order. \cref{thm:7} tests transfer at one
+
+The \href{https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/706f5fd736ea37c180b0873a818df55d842b8812/paper/layers.pdf}{pumping paper of 14 December}
+decides finiteness of closed normal inhabitants at every order,
+up to renaming bound variables. Lean checks the
+\href{https://github.com/mhenglein/TLCA-2-ticket-entailment/blob/706f5fd736ea37c180b0873a818df55d842b8812/Ticket/Pumping.lean\#L126}{decision theorem}.
+For explicit implication trees with binary atom names, the paper
+also proves 2-EXPTIME-completeness of provability, infinitude
+and finiteness. This holds without an order restriction, for order
+at most three and for order exactly three. Lean checks the reduction
+and its weight bound. The upper
+bound and the appeal to source hardness are written arguments.
+The lower bound uses a growing alphabet. Whether a fixed finite
+alphabet suffices at order three remains open here.
+
+\Cref{thm:7} tests transfer at one
 typed sequent. It does not require both contexts to occur in the same
 search history. \cref{thm:9} fixes one target for the negative result.
 It leaves open which individual higher-order targets are regular.
