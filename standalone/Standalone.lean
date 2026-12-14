@@ -11249,6 +11249,1662 @@ theorem nonregular_decided :
 
 end Ticket.Blocks
 
+/- Ticket/Layers.lean -/
+
+/-! Cut at the newest used variable. Each hole requests a neutral proof.
+The holes share older variables by an ordinary cover, with no order test
+between holes. Each application that crosses the cut uses the newest
+position on the right. -/
+namespace Ticket.Pump
+
+variable {s xs ys zs l r z : Ctx} {a b c : Ty} {k i : Bool} {n m h : Nat}
+
+/-- Neutral fillings, their exact joint support, and their total node count. -/
+inductive Fill : Ctx → Ctx → Nat → Prop where
+  | nil : Fill [] [] 0
+  | cons {b xs l r z n m : _} : NF true l b n → Fill xs r m → Merge l r z →
+      Fill (b::xs) z (n+m)
+
+theorem Fill.join (p : Fill xs l n) (q : Fill ys r m) (e : Merge l r z) :
+    Fill (xs ++ ys) z (n+m) := by
+  induction p generalizing z with
+  | nil => rw [← e.swap.nilR,Nat.zero_add]; exact q
+  | cons p _ d ih =>
+    obtain ⟨_,f,g⟩ := d.assoc e
+    rw [List.cons_append,Nat.add_assoc]
+    exact .cons p (ih f) g
+
+theorem Fill.split (u : Fill (xs ++ ys) z n) :
+    ∃ l r j t, Fill xs l j ∧ Fill ys r t ∧ Merge l r z ∧ n = j+t := by
+  induction xs generalizing z n with
+  | nil => exact ⟨[],z,0,_,.nil,u,(Merge.empty _).swap,(Nat.zero_add _).symm⟩
+  | cons x xs ih =>
+    cases u with
+    | cons p q e =>
+      obtain ⟨_,_,_,_,f,g,d,rfl⟩ := ih q
+      obtain ⟨_,j,t⟩ := d.swap.assoc e.swap
+      exact ⟨_,_,_,_,.cons p f j.swap,g,t.swap,(Nat.add_assoc ..).symm⟩
+
+theorem Fill.closed (u : Fill xs [] n) : xs = [] ∧ n = 0 := by
+  cases u with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons p _ e =>
+    obtain ⟨_,i,_⟩ := p.head rfl
+    exact False.elim (List.not_mem_nil (e.subL.subset i))
+
+/-- An action either passes a hole through or processes its newest position.
+The flag records whether at least one hole was processed. -/
+inductive Batch (P : Ty → Ctx → Nat → Prop) : Ctx → Bool → Ctx → Nat → Prop where
+  | nil : Batch P [] false [] 0
+  | skip {b xs i ys n : _} : Batch P xs i ys n → Batch P (b::xs) i (b::ys) n
+  | hit {b xs i ys zs n m : _} : P b ys n → Batch P xs i zs m →
+      Batch P (b::xs) true (ys ++ zs) (n+m)
+
+abbrev Rel := Ty → Bool → Ty → Ctx → Nat → Prop
+
+/-- Unfold a single layer. In the lambda case first expose the inner binder,
+then process the outer position in a nonempty selection of its holes. -/
+inductive Expand (s : Ctx) (P : Rel) : Rel where
+  | var {a : _} : Expand s P a true a [] 1
+  | neu {a b xs n : _} : P a true b xs n → Expand s P a false b xs (n+1)
+  | right {a b c xs n : _} : (c ⟶ b) ∈ s → P a false c xs n →
+      Expand s P a true b ((c ⟶ b)::xs) (n+1)
+  | both {a b c xs ys n m : _} : (c ⟶ b) ∈ s → P a true (c ⟶ b) xs n →
+      P a false c ys m → Expand s P a true b (xs ++ ys) (n+m+1)
+  | lam {a b c xs ys n m : _} : P c false b xs n → Batch (P a true) xs true ys m →
+      Expand s P a false (c ⟶ b) ys (n+m+1)
+
+/-- Depth is fuel for the layer grammar. Cost counts exactly the NF nodes
+outside the holes, including each mode change. -/
+def Layer (s : Ctx) : Nat → Rel
+  | 0 => fun _ _ _ _ _ => False
+  | h+1 => Expand s (Layer s h)
+
+variable {P Q : Rel}
+
+theorem Batch.map {U V : Ty → Ctx → Nat → Prop} (p : Batch U xs i ys n)
+    (f : ∀ ⦃b zs m⦄, U b zs m → V b zs m) : Batch V xs i ys n := by
+  induction p with
+  | nil => exact .nil
+  | skip _ ih => exact .skip ih
+  | hit u _ ih => exact .hit (f u) ih
+
+theorem Expand.map (p : Expand s P a k b xs n)
+    (f : ∀ ⦃a k b xs n⦄, P a k b xs n → Q a k b xs n) : Expand s Q a k b xs n := by
+  cases p with
+  | var => exact .var
+  | neu u => exact .neu (f u)
+  | right j u => exact .right j (f u)
+  | both j u v => exact .both j (f u) (f v)
+  | lam u v => exact .lam (f u) (v.map fun _ _ _ e => f e)
+
+theorem Layer.more (p : Layer s h a k b xs n) (le : h ≤ m) : Layer s m a k b xs n := by
+  induction h generalizing m a k b xs n with
+  | zero => contradiction
+  | succ h ih =>
+    cases m with
+    | zero => contradiction
+    | succ m =>
+      rw [Layer] at p ⊢
+      exact p.map fun _ _ _ _ _ e => ih e (Nat.le_of_succ_le_succ le)
+
+def front (a : Ty) (i : Bool) (z : Ctx) := if i then a::z else z
+
+theorem Batch.fill {U : Ty → Ctx → Nat → Prop} (p : Batch U xs i ys n)
+    (sound : ∀ ⦃b w j z m⦄, U b w j → Fill w z m → NF true (a::z) b (j+m))
+    (t : Fill ys z m) : Fill xs (front a i z) (n+m) := by
+  induction p generalizing z m with
+  | nil => cases t; exact .nil
+  | @skip b xs i ys n _ ih =>
+    cases t with
+    | cons g v e =>
+      rw [Nat.add_left_comm]
+      cases i
+      · exact .cons g (ih v) e
+      · exact .cons g (ih v) (.right e)
+  | @hit b xs i ys zs n m u _ ih =>
+    obtain ⟨_,_,_,_,v,w,d,rfl⟩ := t.split
+    rw [Nat.add_add_add_comm]
+    cases i
+    · exact .cons (sound u v) (ih w) (.left d)
+    · exact .cons (sound u v) (ih w) (.both d)
+
+theorem Layer.fill (p : Layer s h a k b xs n) (t : Fill xs z m) :
+    NF k (a::z) b (n+m) := by
+  induction h generalizing a k b xs n z m with
+  | zero => contradiction
+  | succ h ih =>
+    rw [Layer] at p
+    cases p with
+    | var => cases t; exact .var
+    | neu u => rw [Nat.add_right_comm]; exact .neu (ih u t)
+    | right _ u =>
+      cases t with
+      | cons g v e =>
+        rw [Nat.add_right_comm,Nat.add_left_comm]
+        exact .app g (ih u v) (.right e)
+    | both _ u v =>
+      obtain ⟨_,_,_,_,f,g,d,rfl⟩ := t.split
+      rw [Nat.add_right_comm,Nat.add_add_add_comm]
+      exact .app (ih u f) (ih v g) (.both d)
+    | lam u v =>
+      rw [Nat.add_right_comm,Nat.add_assoc _ _ m]
+      exact .lam (ih u (v.fill (fun _ _ _ _ _ e => ih e) t))
+
+end Ticket.Pump
+
+/- Ticket/Expose.lean -/
+
+/-! Every use of the newest variable can be exposed. Recursion into a
+lambda body first removes the new binder, then follows the actual covers
+of its fillings. Equality of the two binder types has no special case. -/
+namespace Ticket.Pump
+
+variable {s xs ys z : Ctx} {a b : Ty} {k : Bool} {n m h : Nat}
+
+def Exposed (s : Ctx) (h : Nat) (a : Ty) (k : Bool) (b : Ty) (z : Ctx) (n : Nat) :=
+  ∃ xs j t, Layer s h a k b xs j ∧ Fill xs z t ∧ n = j+t
+
+theorem Fill.expose (u : Fill xs (a::z) n) (le : n ≤ h) (ok : (a::z) ⊆ s)
+    (smaller : ∀ ⦃w b m⦄, m ≤ h → (a::w) ⊆ s → b ∈ s → NF true (a::w) b m →
+      Exposed s h a true b w m) (cl : Closed s) :
+    ∃ ys j t, Batch (Layer s h a true) xs true ys j ∧ Fill ys z t ∧ n = j+t := by
+  generalize eq : a::z = v at u
+  induction u generalizing z with
+  | nil => contradiction
+  | @cons b xs l r u n m p q d ih =>
+    subst u
+    have lsub := List.Subset.trans d.subL.subset ok
+    have rsub := List.Subset.trans d.subR.subset ok
+    have mem := p.target cl lsub rfl
+    cases d with
+    | left e =>
+      obtain ⟨_,_,_,g,f,rfl⟩ := smaller (by omega) lsub mem p
+      have skip {ys : Ctx} : Batch (Layer s h a true) ys false ys 0 := by
+        induction ys with
+        | nil => exact .nil
+        | cons _ _ j => exact .skip j
+      exact ⟨_,_,_,.hit g skip,f.join q e,by omega⟩
+    | right e =>
+      obtain ⟨_,_,_,g,f,rfl⟩ := ih (by omega) rsub rfl
+      exact ⟨_,_,_,.skip g,.cons p f e,by omega⟩
+    | both e =>
+      obtain ⟨_,_,_,g,f,rfl⟩ := smaller (by omega) lsub mem p
+      obtain ⟨_,_,_,j,t,rfl⟩ := ih (by omega) rsub rfl
+      exact ⟨_,_,_,.hit g j,f.join t e,by omega⟩
+
+theorem expose (cl : Closed s) (le : n ≤ h) (ok : (a::z) ⊆ s) (mem : b ∈ s)
+    (p : NF k (a::z) b n) : Exposed s h a k b z n := by
+  induction h generalizing k a b z n with
+  | zero => cases p <;> omega
+  | succ h ih =>
+    unfold Exposed
+    rw [Layer]
+    cases p with
+    | var => exact ⟨_,_,_,.var,.nil,rfl⟩
+    | neu p =>
+      obtain ⟨_,_,_,g,f,rfl⟩ := ih (by omega) ok mem p
+      exact ⟨_,_,_,.neu g,f,by omega⟩
+    | app p q e =>
+      have lsub := List.Subset.trans e.merge.subL.subset ok
+      have rsub := List.Subset.trans e.merge.subR.subset ok
+      have arrow := p.target cl lsub rfl
+      cases e with
+      | right d =>
+        obtain ⟨_,_,_,g,f,rfl⟩ := ih (by omega) rsub (cl arrow).1 q
+        exact ⟨_,_,_,.right arrow g,.cons p f d,by omega⟩
+      | both d =>
+        obtain ⟨_,_,_,g,f,rfl⟩ := ih (by omega) lsub arrow p
+        obtain ⟨_,_,_,i,j,rfl⟩ := ih (by omega) rsub (cl arrow).1 q
+        exact ⟨_,_,_,.both arrow g i,f.join j d,by omega⟩
+    | lam p =>
+      obtain ⟨x,y⟩ := cl mem
+      obtain ⟨_,_,_,g,f,rfl⟩ := ih (by omega) (List.cons_subset.mpr ⟨x,ok⟩) y p
+      obtain ⟨_,_,_,i,j,rfl⟩ := f.expose (by omega) ok (fun _ _ _ => ih) cl
+      exact ⟨_,_,_,.lam g i,j,by omega⟩
+
+def Output (s : Ctx) (a : Ty) (k : Bool) (b : Ty) (xs : Ctx) (n : Nat) :=
+  ∃ h, Layer s h a k b xs n
+
+/-- A closed proof must bind at its root. Every remaining hole would
+require a neutral proof in the empty context. -/
+theorem closed_iff (cl : Closed s) (mem : b ∈ s) :
+    NF false [] b n ↔ ∃ a c j, b = (a ⟶ c) ∧ n = j+1 ∧ Output s a false c [] j := by
+  constructor
+  · intro p
+    cases p with
+    | neu q =>
+      obtain ⟨_,i,_⟩ := q.head rfl
+      cases i
+    | lam p =>
+      obtain ⟨x,y⟩ := cl mem
+      obtain ⟨_,_,_,g,f,rfl⟩ := expose cl (Nat.le_refl _) (List.cons_subset.mpr ⟨x, by simp⟩) y p
+      obtain ⟨rfl,rfl⟩ := f.closed
+      exact ⟨_,_,_,rfl,rfl,_,g⟩
+  · rintro ⟨_,_,_,rfl,rfl,_,p⟩
+    exact .lam (p.fill .nil)
+
+end Ticket.Pump
+
+/- Ticket/Cover.lean -/
+
+/-! Increasing multiplicities without adding a new type. The comparison
+is on holes only. The live contexts of NF remain ordered lists. -/
+namespace Ticket.Pump
+
+variable {s xs ys zs us vs : Ctx} {a b c : Ty} {i k : Bool} {n m h : Nat}
+  {U : Ty → Ctx → Nat → Prop}
+
+/-- All demands of the first list are met, with no new hole type. -/
+def Covers (xs ys : Ctx) := ys ⊆ xs ∧ ∀ b, xs.count b ≤ ys.count b
+
+theorem Covers.refl (xs : Ctx) : Covers xs xs := ⟨List.Subset.refl _,fun _ => .refl⟩
+
+theorem Covers.trans (p : Covers xs ys) (q : Covers ys zs) : Covers xs zs :=
+  ⟨List.Subset.trans q.1 p.1,fun b => Nat.le_trans (p.2 b) (q.2 b)⟩
+
+theorem Covers.append (p : Covers xs ys) (q : Covers us vs) :
+    Covers (xs ++ us) (ys ++ vs) := by
+  refine ⟨List.append_subset.mpr ⟨List.subset_append_of_subset_left _ p.1,
+    List.subset_append_of_subset_right _ q.1⟩,?_⟩
+  intro b
+  rw [List.count_append,List.count_append]
+  exact Nat.add_le_add (p.2 b) (q.2 b)
+
+theorem Covers.cons (a : Ty) (p : Covers xs ys) : Covers (a::xs) (a::ys) :=
+  (Covers.refl [a]).append p
+
+theorem Covers.nil (p : Covers [] ys) : ys = [] := by
+  cases ys with
+  | nil => rfl
+  | cons => exact False.elim (List.not_mem_nil (p.1 List.mem_cons_self))
+
+theorem Covers.subset (p : Covers xs ys) : xs ⊆ ys :=
+  fun {b} i => List.count_pos_iff.mp (Nat.lt_of_lt_of_le (List.count_pos_iff.mpr i) (p.2 b))
+
+theorem extra (le : ∀ b, xs.count b ≤ ys.count b) :
+    ∃ zs, ys.Perm (xs ++ zs) := by
+  induction xs generalizing ys with
+  | nil => exact ⟨ys,.refl _⟩
+  | cons b xs ih =>
+    have j := le b
+    rw [List.count_cons_self] at j
+    have m := List.count_pos_iff.mp (Nat.lt_of_lt_of_le (Nat.succ_pos _) j)
+    have d (c : Ty) : xs.count c ≤ (ys.erase b).count c := by
+      by_cases e : c = b
+      · subst c; rw [List.count_erase_self]; omega
+      · rw [List.count_erase_of_ne e]
+        have u := le c
+        rw [List.count_cons] at u
+        omega
+    obtain ⟨zs,r⟩ := ih d
+    exact ⟨zs,(List.perm_cons_erase m).trans (r.cons b)⟩
+
+/-- Permuting the input permutes whole actions and therefore only
+permutes the output. -/
+theorem Batch.permute (p : Batch U xs i ys n) (e : xs.Perm zs) :
+    ∃ vs, Batch U zs i vs n ∧ ys.Perm vs := by
+  induction e generalizing ys i n with
+  | nil => exact ⟨_,p,.refl _⟩
+  | cons b _ ih =>
+    cases p with
+    | skip d =>
+      obtain ⟨_,g,r⟩ := ih d
+      exact ⟨_,.skip g,r.cons b⟩
+    | hit t d =>
+      obtain ⟨_,g,r⟩ := ih d
+      exact ⟨_,.hit t g,r.append_left _⟩
+  | swap x y xs =>
+    cases p with
+    | skip d =>
+      cases d with
+      | skip r => exact ⟨_,.skip (.skip r),.swap ..⟩
+      | hit t r => exact ⟨_,.hit t (.skip r),List.perm_middle.symm⟩
+    | hit t d =>
+      cases d with
+      | skip r => exact ⟨_,.skip (.hit t r),List.perm_middle⟩
+      | @hit _ _ _ u v j l w r =>
+        rw [← Nat.add_assoc,Nat.add_comm _ j,Nat.add_assoc]
+        refine ⟨_,.hit w (.hit t r),?_⟩
+        rw [← List.append_assoc,← List.append_assoc]
+        exact List.perm_append_comm.append_right _
+  | trans _ _ ih jh =>
+    obtain ⟨_,d,r⟩ := ih p
+    obtain ⟨_,g,t⟩ := jh d
+    exact ⟨_,g,r.trans t⟩
+
+theorem Batch.action (p : Batch U xs i ys n) (j : b ∈ xs) :
+    b ∈ ys ∨ ∃ w m, U b w m ∧ w ⊆ ys := by
+  induction p with
+  | nil => cases j
+  | skip _ ih =>
+    rcases List.mem_cons.mp j with rfl | j
+    · exact .inl List.mem_cons_self
+    rcases ih j with d | ⟨_,_,t,e⟩
+    · exact .inl (.tail _ d)
+    · exact .inr ⟨_,_,t,List.subset_cons_of_subset _ e⟩
+  | hit u _ ih =>
+    rcases List.mem_cons.mp j with rfl | j
+    · exact .inr ⟨_,_,u,List.subset_append_left ..⟩
+    rcases ih j with d | ⟨_,_,t,e⟩
+    · exact .inl (List.mem_append.mpr (.inr d))
+    · exact .inr ⟨_,_,t,List.subset_append_of_subset_right _ e⟩
+
+theorem Batch.duplicate (p : Batch U xs true ys n) (e : zs ⊆ xs) :
+    ∃ vs m, Batch U (zs ++ xs) true vs m ∧ Covers ys vs ∧ n ≤ m := by
+  induction zs with
+  | nil => exact ⟨_,_,p,.refl _,.refl⟩
+  | cons b zs ih =>
+    obtain ⟨j,d⟩ := List.cons_subset.mp e
+    obtain ⟨_,_,g,r,l⟩ := ih d
+    rcases p.action j with i | ⟨w,_,u,v⟩
+    · refine ⟨_,_,.skip g,⟨List.cons_subset.mpr ⟨i,r.1⟩,?_⟩,l⟩
+      intro c
+      rw [List.count_cons]
+      exact Nat.le_trans (r.2 c) (Nat.le_add_right ..)
+    · refine ⟨_,_,.hit u g,⟨List.append_subset.mpr ⟨v,r.1⟩,?_⟩,Nat.le_trans l (Nat.le_add_left ..)⟩
+      intro c
+      rw [List.count_append]
+      exact Nat.le_trans (r.2 c) (Nat.le_add_left ..)
+
+/-- Extra occurrences may copy an existing action on the same type.
+This works even if the only available action consumes the hole. -/
+theorem Batch.grow (p : Batch U xs true ys n) (d : Covers xs zs) :
+    ∃ vs m, Batch U zs true vs m ∧ Covers ys vs ∧ n ≤ m := by
+  obtain ⟨w,e⟩ := extra d.2
+  have sub := List.Subset.trans (List.subset_append_right xs w)
+    (List.Subset.trans e.symm.subset d.1)
+  obtain ⟨_,_,g,t,l⟩ := p.duplicate sub
+  obtain ⟨_,f,j⟩ := g.permute (List.perm_append_comm.trans e.symm)
+  exact ⟨_,_,f,t.trans ⟨j.symm.subset,fun b => Nat.le_of_eq (j.count b)⟩,l⟩
+
+end Ticket.Pump
+
+/- Ticket/Dickson.lean -/
+
+/-! A computable length and size bound for the increasing-cost branch.
+At a fixed input, compare hole multiplicities with equal support by
+Dickson's lemma. Search only the finitely many next lists allowed by
+the quadratic growth bound. -/
+namespace Ticket.Pump
+
+structure Point where
+  top : Ty
+  mode : Bool
+  target : Ty
+  holes : Ctx
+  deriving DecidableEq, Repr
+
+abbrev Trail := List Point
+
+variable {s : Ctx} {p q : Point} {ts : Trail} {n m : Nat}
+
+def Good (s : Ctx) (p : Point) := p.top ∈ s ∧ p.target ∈ s ∧ p.holes ⊆ s
+
+def Fits (p q : Point) := p.top = q.top ∧ p.mode = q.mode ∧ p.target = q.target ∧
+  Covers p.holes q.holes
+
+instance (xs ys : Ctx) : Decidable (Covers xs ys) := by
+  have e : Covers xs ys ↔ (∀ a ∈ ys, a ∈ xs) ∧ ∀ a ∈ xs, xs.count a ≤ ys.count a := by
+    constructor
+    · exact fun h => ⟨fun _ j => h.1 j,fun a _ => h.2 a⟩
+    · rintro ⟨i,j⟩
+      refine ⟨fun {_} e => i _ e,fun a => ?_⟩
+      by_cases k : a ∈ xs
+      · exact j a k
+      · rw [List.count_eq_zero.mpr k]; exact Nat.zero_le _
+  exact decidable_of_iff' _ e
+
+instance (p q : Point) : Decidable (Fits p q) := by unfold Fits; infer_instance
+
+theorem counts (s : Ctx) :
+    AF (fun xs ys : Ctx => ∀ b ∈ s, xs.count b ≤ ys.count b) := by
+  induction s with
+  | nil => exact fun _ => ⟨0,1,by decide,by simp⟩
+  | cons b s ih =>
+    apply AF.mono _ ((Blocks.afNat.pull (fun xs : Ctx => xs.count b)).inter ih)
+    rintro _ _ ⟨u,v⟩ c j
+    rcases List.mem_cons.mp j with rfl | j
+    · exact u
+    · exact v _ j
+
+theorem pair (f : Nat → Point) (h : ∀ i, Good s (f i)) :
+    ∃ i j, i < j ∧ Fits (f i) (f j) := by
+  have a := AF.equalOn (fun i => (f i).top) s (fun i => (h i).1)
+  have b := AF.equalOn (fun i => (f i).mode) [true,false] (by
+    intro i; cases (f i).mode <;> simp)
+  have c := AF.equalOn (fun i => (f i).target) s (fun i => (h i).2.1)
+  have d := AF.finitelyManyTests s (fun i x => x ∉ (f i).holes)
+  have e := (counts s).pull (fun i => (f i).holes)
+  obtain ⟨i,j,l,u,v,w,g,t⟩ := (a.inter (b.inter (c.inter (d.inter e)))) id
+  refine ⟨i,j,l,u,v,w,?_,?_⟩
+  · intro x z
+    exact Classical.byContradiction fun ne => g x ((h j).2.2 z) ne z
+  · intro x
+    by_cases z : x ∈ (f i).holes
+    · exact t x ((h i).2.2 z)
+    · rw [List.count_eq_zero.mpr z]; exact Nat.zero_le _
+
+/-- One step up from a child of largest cost. -/
+def rise (n : Nat) := (n+1)*(n+1)
+
+theorem rise_mono (i : m ≤ n) : rise m ≤ rise n :=
+  Nat.mul_le_mul (Nat.succ_le_succ i) (Nat.succ_le_succ i)
+
+def pool (s : Ctx) (n : Nat) : Trail := s.flatMap fun a => s.flatMap fun b =>
+  (words s n).flatMap fun xs => [⟨a,true,b,xs⟩, ⟨a,false,b,xs⟩]
+
+def offers (s : Ctx) (n : Nat) (ts : Trail) :=
+  (pool s (rise n)).filter fun q => ts.all fun p => !decide (Fits p q)
+
+theorem admissible (g : Good s q) (l : q.holes.length ≤ rise n)
+    (u : ∀ p ∈ ts, ¬ Fits p q) : q ∈ offers s n ts := by
+  apply List.mem_filter.mpr
+  refine ⟨List.mem_flatMap.mpr ⟨_,g.1,List.mem_flatMap.mpr ⟨_,g.2.1,
+    List.mem_flatMap.mpr ⟨_,mem_words g.2.2 l,?_⟩⟩⟩,?_⟩
+  · obtain ⟨_,k,_,_⟩ := q
+    cases k <;> simp
+  · simpa [List.all_eq_true] using u
+
+/-- Over-approximate offers for well-foundedness. Membership of the hole
+letters is only needed for the multiplicity comparison. -/
+def Adjoin (s : Ctx) (v u : Trail) :=
+  ∃ n q, v = q::u ∧ q ∈ offers s n u
+
+theorem words_letters {xs : Ctx} (i : xs ∈ words s n) : xs ⊆ s := by
+  induction n generalizing xs with
+  | zero => simp [words] at i; simp [i]
+  | succ n ih =>
+    rcases List.mem_cons.mp i with rfl | i
+    · simp
+    obtain ⟨a,j,d⟩ := List.mem_flatMap.mp i
+    obtain ⟨_,e,rfl⟩ := List.mem_map.mp d
+    exact List.cons_subset.mpr ⟨j,ih e⟩
+
+theorem pool_good (i : q ∈ pool s n) : Good s q := by
+  obtain ⟨a,j,d⟩ := List.mem_flatMap.mp i
+  obtain ⟨b,k,d⟩ := List.mem_flatMap.mp d
+  obtain ⟨xs,t,d⟩ := List.mem_flatMap.mp d
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at d
+  rcases d with rfl|rfl <;> exact ⟨j,k,words_letters t⟩
+
+theorem ends (s : Ctx) : WellFounded (Adjoin s) := by
+  classical
+  apply WellFounded.intro
+  intro ts
+  apply Classical.byContradiction
+  intro bad
+  let B := {v : Trail // ¬ Acc (Adjoin s) v}
+  have step (x : B) :
+      ∃ q, (∃ n, q ∈ offers s n x.val) ∧ ¬ Acc (Adjoin s) (q::x.val) := by
+    apply Classical.byContradiction
+    intro no
+    apply x.property
+    apply Acc.intro
+    rintro _ ⟨n,q,rfl,i⟩
+    exact Classical.byContradiction fun g => no ⟨q,⟨n,i⟩,g⟩
+  let advance := fun x : B => (⟨Classical.choose (step x) :: x.val,
+    (Classical.choose_spec (step x)).2⟩ : B)
+  let seq : Nat → B := Nat.rec (motive := fun _ => B) ⟨ts,bad⟩ (fun _ => advance)
+  let f := fun i => Classical.choose (step (seq i))
+  have info (i) : Good s (f i) ∧ ∀ p ∈ (seq i).val, ¬ Fits p (f i) := by
+    obtain ⟨_,u⟩ := (Classical.choose_spec (step (seq i))).1
+    obtain ⟨j,k⟩ := List.mem_filter.mp u
+    exact ⟨pool_good j,by simpa [List.all_eq_true,f] using k⟩
+  have earlier (i j : Nat) (l : i < j) : f i ∈ (seq j).val := by
+    induction l with
+    | refl => exact List.mem_cons_self
+    | step _ ih => exact List.mem_cons_of_mem _ ih
+  obtain ⟨i,j,l,d⟩ := pair f (fun i => (info i).1)
+  exact (info j).2 _ (earlier i j l) d
+
+def cap (s : Ctx) (n : Nat) (ts : Trail) : Nat :=
+  max n (Blocks.high ((offers s n ts).attach.map fun x => cap s (rise n) (x.val::ts)))
+termination_by (ends s).wrap ts
+decreasing_by exact (show Adjoin s _ _ from ⟨n,_,rfl,x.property⟩)
+
+theorem cap_ge (s : Ctx) (n : Nat) (ts : Trail) : n ≤ cap s n ts := by
+  rw [cap]; exact Nat.le_max_left _ _
+
+theorem cap_mono (e : q ∈ offers s n ts) :
+    cap s (rise n) (q::ts) ≤ cap s n ts := by
+  conv => rhs; rw [cap]
+  exact Nat.le_trans (Blocks.high_ge
+    (List.mem_map.mpr ⟨⟨q,e⟩,List.mem_attach _ _,rfl⟩)) (Nat.le_max_right _ _)
+
+end Ticket.Pump
+
+/- Ticket/Edges.lean -/
+
+/-! Finite one-hole contexts in the layer grammar. An edge points from
+a distinguished child to its parent. All other children have finite
+witnesses, even if the edge goes through a selected continuation. -/
+namespace Ticket.Pump
+
+variable {s xs ys zs : Ctx} {a b c : Ty} {i k : Bool} {n m h : Nat} {p q : Point}
+
+theorem Layer.output (d : Layer s h a k b xs n) : Output s a k b xs n := ⟨_,d⟩
+
+theorem Batch.output (d : Batch (Layer s h a true) xs i ys n) :
+    Batch (Output s a true) xs i ys n := d.map fun _ _ _ p => p.output
+
+theorem Batch.fuel (d : Batch (Output s a true) xs i ys n) :
+    ∃ h, Batch (Layer s h a true) xs i ys n := by
+  induction d with
+  | nil => exact ⟨0,.nil⟩
+  | skip _ ih => obtain ⟨_,u⟩ := ih; exact ⟨_,.skip u⟩
+  | hit p _ ih =>
+    obtain ⟨h,u⟩ := p
+    obtain ⟨j,v⟩ := ih
+    exact ⟨max h j,.hit (u.more (Nat.le_max_left ..))
+      (v.map fun _ _ _ t => t.more (Nat.le_max_right ..))⟩
+
+theorem Expand.output (d : Expand s (Output s) a k b xs n) : Output s a k b xs n := by
+  cases d with
+  | var => exact ⟨1,Expand.var⟩
+  | neu p => obtain ⟨h,u⟩ := p; exact ⟨h+1,Expand.neu u⟩
+  | right j p => obtain ⟨h,u⟩ := p; exact ⟨h+1,Expand.right j u⟩
+  | both e p q =>
+    obtain ⟨h,u⟩ := p
+    obtain ⟨j,v⟩ := q
+    exact ⟨max h j + 1,Expand.both e (u.more (Nat.le_max_left ..))
+      (v.more (Nat.le_max_right ..))⟩
+  | lam p q =>
+    obtain ⟨h,u⟩ := p
+    obtain ⟨j,v⟩ := q.fuel
+    exact ⟨max h j + 1,Expand.lam (u.more (Nat.le_max_left ..))
+      (v.map fun _ _ _ t => t.more (Nat.le_max_right ..))⟩
+
+theorem Batch.info {U : Ty → Ctx → Nat → Prop} (d : Batch U xs i ys m)
+    (sub : xs ⊆ s) (ih : ∀ ⦃b zs n⦄, b ∈ s → U b zs n → zs ⊆ s ∧ zs.length ≤ n) :
+    ys ⊆ s ∧ ys.length ≤ xs.length + m := by
+  induction d with
+  | nil => exact ⟨sub,.refl⟩
+  | skip _ j =>
+    obtain ⟨l,r⟩ := List.cons_subset.mp sub
+    obtain ⟨v,w⟩ := j r
+    exact ⟨List.cons_subset.mpr ⟨l,v⟩,by simp only [List.length_cons]; omega⟩
+  | hit g _ j =>
+    obtain ⟨l,r⟩ := List.cons_subset.mp sub
+    obtain ⟨v,w⟩ := j r
+    obtain ⟨e,f⟩ := ih l g
+    exact ⟨List.append_subset.mpr ⟨e,v⟩,by rw [List.length_append,List.length_cons]; omega⟩
+
+theorem Layer.info (d : Layer s h a k b xs n) (cl : Closed s) (mem : b ∈ s) :
+    xs ⊆ s ∧ xs.length ≤ n := by
+  induction h generalizing a k b xs n with
+  | zero => contradiction
+  | succ h ih =>
+    rw [Layer] at d
+    cases d with
+    | var => simp
+    | neu p =>
+      obtain ⟨i,l⟩ := ih p mem
+      exact ⟨i,Nat.le_succ_of_le l⟩
+    | right e p =>
+      obtain ⟨i,l⟩ := ih p (cl e).1
+      exact ⟨List.cons_subset.mpr ⟨e,i⟩,Nat.succ_le_succ l⟩
+    | both e p q =>
+      obtain ⟨i,l⟩ := ih p e
+      obtain ⟨j,r⟩ := ih q (cl e).1
+      exact ⟨List.append_subset.mpr ⟨i,j⟩,by rw [List.length_append]; omega⟩
+    | lam p q =>
+      obtain ⟨i,l⟩ := ih p (cl mem).2
+      obtain ⟨j,r⟩ := q.info i (fun _ _ _ e d => ih d e)
+      exact ⟨j,by omega⟩
+
+def Gives (s : Ctx) (q : Point) (n : Nat) :=
+  ∃ xs, Covers q.holes xs ∧ Output s q.top q.mode q.target xs n
+
+/-- A strict lift, applicable at every larger multiplicity of the same
+support. The intermediate lists need not be in any canonical order. -/
+def Lift (s : Ctx) (p q : Point) :=
+  ∀ n, Gives s p n → ∃ m, n < m ∧ Gives s q m
+
+/-- A batch with exactly one distinguished selection, of type b and
+with list of outputs zs. No witness for that selection is assumed. -/
+inductive Slot (s : Ctx) (a b : Ty) (zs : Ctx) : Ctx → Ctx → Prop where
+  | here {xs i ys m : _} : Batch (Output s a true) xs i ys m →
+      Slot s a b zs (b::xs) (zs ++ ys)
+  | skip {c xs ys : _} : Slot s a b zs xs ys → Slot s a b zs (c::xs) (c::ys)
+  | hit {c xs us ys j : _} : Output s a true c us j → Slot s a b zs xs ys →
+      Slot s a b zs (c::xs) (us ++ ys)
+
+theorem Slot.replace (d : Slot s a b zs xs ys) (g : Gives s ⟨a,true,b,zs⟩ n) :
+    ∃ vs l, Batch (Output s a true) xs true vs l ∧ Covers ys vs ∧ n ≤ l := by
+  obtain ⟨_,c,r⟩ := g
+  induction d with
+  | here u => exact ⟨_,_,.hit r u,c.append (.refl _),Nat.le_add_right ..⟩
+  | skip _ ih =>
+    obtain ⟨_,_,d,f,l⟩ := ih
+    exact ⟨_,_,.skip d,f.cons _,l⟩
+  | hit u _ ih =>
+    obtain ⟨_,_,d,f,l⟩ := ih
+    exact ⟨_,_,.hit u d,(Covers.refl _).append f,Nat.le_trans l (Nat.le_add_left ..)⟩
+
+inductive Edge (s : Ctx) : Point → Point → Prop where
+  | neu {a b xs : _} : Edge s ⟨a,true,b,xs⟩ ⟨a,false,b,xs⟩
+  | right {a b c xs : _} : (c ⟶ b) ∈ s →
+      Edge s ⟨a,false,c,xs⟩ ⟨a,true,b,(c ⟶ b)::xs⟩
+  | leftBoth {a b c xs ys m : _} : (c ⟶ b) ∈ s → Output s a false c ys m →
+      Edge s ⟨a,true,c ⟶ b,xs⟩ ⟨a,true,b,xs ++ ys⟩
+  | rightBoth {a b c xs ys n : _} : (c ⟶ b) ∈ s → Output s a true (c ⟶ b) xs n →
+      Edge s ⟨a,false,c,ys⟩ ⟨a,true,b,xs ++ ys⟩
+  | base {a b c xs ys m : _} : Batch (Output s a true) xs true ys m →
+      Edge s ⟨c,false,b,xs⟩ ⟨a,false,c ⟶ b,ys⟩
+  | slot {a b c t xs ys zs n : _} : Output s c false b xs n → Slot s a t zs xs ys →
+      Edge s ⟨a,true,t,zs⟩ ⟨a,false,c ⟶ b,ys⟩
+
+theorem Edge.lift (d : Edge s p q) : Lift s p q := by
+  intro n g
+  cases d with
+  | neu =>
+    obtain ⟨_,c,r⟩ := g
+    exact ⟨_,Nat.lt_succ_self _,_,c,(Expand.neu r).output⟩
+  | right e =>
+    obtain ⟨_,c,r⟩ := g
+    exact ⟨_,Nat.lt_succ_self _,_,c.cons _,(Expand.right e r).output⟩
+  | @leftBoth _ _ _ _ _ l e r =>
+    obtain ⟨_,c,f⟩ := g
+    exact ⟨n+l+1,by omega,_,c.append (.refl _),(Expand.both e f r).output⟩
+  | @rightBoth _ _ _ _ _ j e r =>
+    obtain ⟨_,c,f⟩ := g
+    exact ⟨j+n+1,by omega,_,(Covers.refl _).append c,(Expand.both e r f).output⟩
+  | base r =>
+    obtain ⟨_,u,f⟩ := g
+    obtain ⟨_,m,t,e,_⟩ := r.grow u
+    exact ⟨n+m+1,by omega,_,e,(Expand.lam f t).output⟩
+  | @slot _ _ _ _ _ _ _ j r f =>
+    obtain ⟨_,m,t,e,le⟩ := f.replace g
+    exact ⟨j+m+1,by omega,_,e,(Expand.lam r t).output⟩
+
+/-- A nonempty finite sequence of layer contexts. -/
+inductive Path (s : Ctx) : Point → Point → Prop where
+  | one {p q : _} : Edge s p q → Path s p q
+  | next {p q r : _} : Path s p q → Edge s q r → Path s p r
+
+theorem Path.lift (d : Path s p q) : Lift s p q := by
+  induction d with
+  | one e => exact e.lift
+  | next _ e ih =>
+    intro n g
+    obtain ⟨_,i,f⟩ := ih n g
+    obtain ⟨_,j,d⟩ := e.lift _ f
+    exact ⟨_,Nat.lt_trans i j,d⟩
+
+end Ticket.Pump
+
+/- Ticket/Heavy.lean -/
+
+/-! Follow a child with maximum layer cost. A larger output at that child
+lifts through the step, with strictly more nodes than the replacement.
+Only a lambda can have more than two children. -/
+namespace Ticket.Pump
+
+variable {s xs ys zs : Ctx} {a b c : Ty} {i k : Bool} {n m h : Nat} {p q : Point}
+
+theorem Batch.heavy (d : Batch (Layer s h a true) xs i ys m) (base : Nat) :
+    ∃ t, base ≤ t ∧ t ≤ max base m ∧ m ≤ xs.length * t ∧
+      (t = base ∨ ∃ b ∈ xs, ∃ zs, Layer s h a true b zs t ∧
+        i = true ∧ Slot s a b zs xs ys) := by
+  induction d with
+  | nil => exact ⟨base,.refl,Nat.le_max_left ..,Nat.zero_le _,.inl rfl⟩
+  | @skip b xs i ys m _ ih =>
+    obtain ⟨t,u,v,w,g⟩ := ih
+    refine ⟨t,u,v,by rw [List.length_cons,Nat.succ_mul]; omega,?_⟩
+    rcases g with e | ⟨_,j,_,d,f⟩
+    · exact .inl e
+    exact .inr ⟨_,.tail _ j,_,d,f.1,.skip f.2⟩
+  | @hit b xs i ys zs n m p d ih =>
+    obtain ⟨t,u,v,w,g⟩ := ih
+    refine ⟨max n t,by omega,by omega,?_,?_⟩
+    · have := Nat.mul_le_mul_left xs.length (Nat.le_max_right n t)
+      rw [List.length_cons,Nat.succ_mul]
+      omega
+    by_cases e : t ≤ n
+    · rw [Nat.max_eq_left e]
+      exact .inr ⟨b,List.mem_cons_self,_,p,rfl,.here d.output⟩
+    rw [Nat.max_eq_right (by omega : n ≤ t)]
+    rcases g with e | ⟨_,j,_,q,f⟩
+    · exact .inl e
+    exact .inr ⟨_,.tail _ j,_,q,rfl,.hit p.output f.2⟩
+
+def At (s : Ctx) (h : Nat) (p : Point) (n : Nat) :=
+  Layer s h p.top p.mode p.target p.holes n
+
+theorem heavy (d : At s (h+1) q n) (cl : Closed s) (x : q.top ∈ s) (y : q.target ∈ s) :
+    n = 1 ∨ ∃ p t, At s h p t ∧ p.top ∈ s ∧ p.target ∈ s ∧
+      t < n ∧ n ≤ rise t ∧ Edge s p q := by
+  obtain ⟨a,k,b,xs⟩ := q
+  change a ∈ s at x
+  change b ∈ s at y
+  change Expand s (Layer s h) a k b xs n at d
+  cases d with
+  | var => exact .inl rfl
+  | @neu _ _ _ j p =>
+    refine .inr ⟨⟨_,_,_,_⟩,_,p,x,y,Nat.lt_succ_self _,?_,?_⟩
+    · unfold rise; rw [Nat.mul_succ]; omega
+    exact .neu
+  | @right _ _ _ _ j e p =>
+    refine .inr ⟨⟨_,_,_,_⟩,_,p,x,(cl e).1,Nat.lt_succ_self _,?_,?_⟩
+    · unfold rise; rw [Nat.mul_succ]; omega
+    exact .right e
+  | @both _ _ _ _ _ j l e p r =>
+    have bnd : j+l+1 ≤ rise (max j l) := by
+      unfold rise; rw [Nat.mul_succ,Nat.succ_mul]; omega
+    by_cases i : l ≤ j
+    · rw [Nat.max_eq_left i] at bnd
+      refine .inr ⟨⟨_,_,_,_⟩,_,p,x,e,by omega,bnd,?_⟩
+      exact .leftBoth e r.output
+    rw [Nat.max_eq_right (by omega : j ≤ l)] at bnd
+    refine .inr ⟨⟨_,_,_,_⟩,_,r,x,(cl e).1,by omega,bnd,?_⟩
+    exact .rightBoth e p.output
+  | @lam _ b c us _ j l p r =>
+    obtain ⟨i,z⟩ := cl y
+    obtain ⟨sub,lim⟩ := p.info cl z
+    obtain ⟨t,u,v,w,e⟩ := r.heavy j
+    have bnd : j+l+1 ≤ rise t := by
+      have := Nat.mul_le_mul_right t (Nat.le_trans lim u)
+      unfold rise; rw [Nat.mul_succ,Nat.succ_mul]; omega
+    rcases e with rfl | ⟨d,jd,_,q,f⟩
+    · refine .inr ⟨⟨_,_,_,_⟩,_,p,i,z,by omega,bnd,?_⟩
+      exact .base r.output
+    · refine .inr ⟨⟨_,_,_,_⟩,_,q,x,sub jd,by omega,bnd,?_⟩
+      exact .slot p.output f.2
+
+end Ticket.Pump
+
+/- Ticket/Pumping.lean -/
+
+/-! A self-lift can be iterated. Conversely, in a derivation without
+such a lift the branch obtained by following maximum costs from a leaf
+upwards must fit in the controlled search tree. -/
+namespace Ticket.Pump
+open Boundary
+
+variable {s : Ctx} {p q r : Point} {a b : Ty} {t n h : Nat}
+
+theorem Gives.weaken (d : Gives s q n) (f : Fits p q) : Gives s p n := by
+  obtain ⟨xs,c,u⟩ := d
+  exact ⟨_,f.2.2.2.trans c,by rw [f.1,f.2.1,f.2.2.1]; exact u⟩
+
+/-- A finite pump certificate consists of an exact starting derivation,
+a nonempty path to a point with the same input and greater or equal
+hole counts at the same support, and a possibly empty path to the root. -/
+def Pumps (s : Ctx) (q : Point) :=
+  ∃ p r n, Output s p.top p.mode p.target p.holes n ∧
+    Path s p r ∧ Fits p r ∧ (r = q ∨ Path s r q)
+
+theorem Pumps.lift (d : Pumps s p) (e : Edge s p q) : Pumps s q := by
+  obtain ⟨t,r,n,g,h,f,v⟩ := d
+  refine ⟨t,r,n,g,h,f,.inr ?_⟩
+  rcases v with rfl | v
+  · exact .one e
+  · exact .next v e
+
+theorem Pumps.unbounded (d : Pumps s q) (b : Nat) : ∃ n, b < n ∧ Gives s q n := by
+  obtain ⟨p,r,n,g,u,f,v⟩ := d
+  suffices t : ∃ m, b ≤ m ∧ Gives s p m by
+    obtain ⟨_,l,z⟩ := t
+    obtain ⟨_,e,j⟩ := u.lift _ z
+    rcases v with rfl|v
+    · exact ⟨_,Nat.lt_of_le_of_lt l e,j⟩
+    obtain ⟨_,k,y⟩ := v.lift _ j
+    exact ⟨_,Nat.lt_of_le_of_lt l (Nat.lt_trans e k),y⟩
+  induction b with
+  | zero => exact ⟨n,Nat.zero_le _,_,.refl _,g⟩
+  | succ b ih =>
+    obtain ⟨_,l,z⟩ := ih
+    obtain ⟨_,e,j⟩ := u.lift _ z
+    exact ⟨_,Nat.lt_of_le_of_lt l e,j.weaken f⟩
+
+def Chain (s : Ctx) (q : Point) (n : Nat) :=
+  ∃ t ts, n ≤ t ∧ cap s t ts ≤ cap s 0 [] ∧
+    ∀ p ∈ ts, (∃ m, Output s p.top p.mode p.target p.holes m) ∧ (p = q ∨ Path s p q)
+
+theorem extend (d : At s h q n) (cl : Closed s) (x : q.top ∈ s) (y : q.target ∈ s)
+    (no : ¬ Pumps s q) (bnd : n ≤ rise t) {ts : Trail} (le : cap s t ts ≤ cap s 0 [])
+    (old : ∀ p ∈ ts, (∃ m, Output s p.top p.mode p.target p.holes m) ∧ Path s p q) : Chain s q n := by
+  have u : Layer s h q.top q.mode q.target q.holes n := d
+  obtain ⟨sub,len⟩ := u.info cl y
+  have bad (p) (i : p ∈ ts) (f : Fits p q) : False := by
+    obtain ⟨⟨_,g⟩,v⟩ := old p i
+    exact no ⟨p,q,_,g,v,f,.inl rfl⟩
+  have i := admissible (q := q) ⟨x,y,sub⟩ (Nat.le_trans len bnd) bad
+  refine ⟨_,q::ts,bnd,Nat.le_trans (cap_mono i) le,?_⟩
+  intro p j
+  rcases List.mem_cons.mp j with rfl|j
+  · exact ⟨⟨_,u.output⟩,.inl rfl⟩
+  · exact ⟨(old p j).1,.inr (old p j).2⟩
+
+theorem chain (d : At s h q n) (cl : Closed s) (x : q.top ∈ s) (y : q.target ∈ s)
+    (no : ¬ Pumps s q) : Chain s q n := by
+  induction h generalizing q n with
+  | zero => contradiction
+  | succ h ih =>
+    rcases heavy d cl x y with rfl | ⟨p,t,f,i,j,_,l,e⟩
+    · exact extend d cl x y no (t := 0) (by decide) (ts := []) .refl (by simp)
+    obtain ⟨m,ts,w,b,g⟩ := ih f i j (fun u => no (u.lift e))
+    refine extend d cl x y no (Nat.le_trans l (rise_mono w)) b ?_
+    intro r z
+    obtain ⟨v,u⟩ := g r z
+    refine ⟨v,?_⟩
+    rcases u with rfl|u
+    · exact .one e
+    · exact .next u e
+
+theorem large (cl : Closed s) (x : q.top ∈ s) (y : q.target ∈ s)
+    (p : Output s q.top q.mode q.target q.holes n) (l : cap s 0 [] < n) : Pumps s q := by
+  obtain ⟨h,d⟩ := p
+  apply Classical.byContradiction
+  intro no
+  obtain ⟨t,ts,w,b,_⟩ := chain (q := q) (n := n) (h := h) d cl x y no
+  exact Nat.not_lt_of_ge (Nat.le_trans w (Nat.le_trans (cap_ge s t ts) b)) l
+
+/-- Only the root abstraction is outside the layer cost. -/
+def cutoff (a : Ty) := cap a.subs 0 [] + 1
+
+def RootPump (a : Ty) := ∃ x b, a = (x ⟶ b) ∧ Pumps a.subs ⟨x,false,b,[]⟩
+
+theorem root_pump_iff (a : Ty) :
+    RootPump a ↔ ∃ n, cutoff a < n ∧ NF false [] a n := by
+  constructor
+  · rintro ⟨x,b,e,u⟩
+    obtain ⟨_,l,_,c,p⟩ := u.unbounded (cap a.subs 0 [])
+    rw [c.nil] at p
+    exact ⟨_,Nat.succ_lt_succ l,(closed_iff a.closed a.self_mem).mpr ⟨_,_,_,e,rfl,p⟩⟩
+  · rintro ⟨n,l,f⟩
+    obtain ⟨x,b,j,e,rfl,d⟩ := (closed_iff a.closed a.self_mem).mp f
+    have g : (x ⟶ b) ∈ a.subs := e ▸ a.self_mem
+    obtain ⟨i,h⟩ := a.closed g
+    exact ⟨x,b,e,large a.closed i h d (Nat.lt_of_succ_lt_succ l)⟩
+
+theorem pumping (a : Ty) : ¬ Listed (Inhabitant a) ↔ RootPump a := by
+  rw [finite_inhabitants]
+  constructor
+  · intro inf
+    apply (root_pump_iff a).mpr
+    apply Classical.byContradiction
+    intro no
+    exact inf ⟨cutoff a,fun n f => Nat.le_of_not_gt fun l => no ⟨n,l,f⟩⟩
+  · rintro ⟨x,b,e,u⟩ ⟨m,f⟩
+    obtain ⟨j,l,_,c,p⟩ := u.unbounded m
+    rw [c.nil] at p
+    have g := f (j+1) ((closed_iff a.closed a.self_mem).mpr ⟨_,_,_,e,rfl,p⟩)
+    omega
+
+theorem threshold (a : Ty) :
+    ¬ Listed (Inhabitant a) ↔ ∃ n, cutoff a < n ∧ NF false [] a n :=
+  (pumping a).trans (root_pump_iff a)
+
+def finite (a : Ty) := boundCheck a (cutoff a)
+
+theorem finite_iff (a : Ty) : finite a = true ↔ Listed (Inhabitant a) := by
+  rw [finite,boundCheck_iff]
+  constructor
+  · intro h
+    exact (finite_inhabitants _).mpr ⟨_,h⟩
+  · intro f n g
+    exact Nat.le_of_not_gt fun l => (threshold _).mpr ⟨_,l,g⟩ f
+
+theorem infinite_iff (a : Ty) : finite a = false ↔ ¬ Listed (Inhabitant a) := by
+  rw [← Bool.not_eq_true,finite_iff]
+
+theorem finite_shapes {α : Type} (o : Ty → α) (a : Ty) :
+    finite a = true ↔ Listed (Language o a) :=
+  (finite_iff a).trans (projection_finite o a)
+
+def decision (a : Ty) : Decidable (Listed (Inhabitant a)) :=
+  if h : finite a = true then isTrue ((finite_iff a).mp h)
+  else isFalse fun p => h ((finite_iff a).mpr p)
+
+/-- A concrete certificate for λf x. f^k x, k ≥ 1.
+Each trip adds one neutral hole. The final abstraction fills them all. -/
+theorem iterator_pump (a : Ty) : RootPump ((a ⟶ a) ⟶ a ⟶ a) := by
+  let f := a ⟶ a
+  let s := (f ⟶ f).subs
+  have mem : (a ⟶ a) ∈ s := ((f ⟶ f).closed (f ⟶ f).self_mem).1
+  have seed : Output s a false a [f] 4 :=
+    ⟨4,Expand.neu (Expand.right mem (Expand.neu Expand.var))⟩
+  have step : Path s ⟨a,false,a,[f]⟩ ⟨a,false,a,[f,f]⟩ :=
+    .next (.one (.right mem)) .neu
+  have cover : Covers [f] [f,f] := by
+    refine ⟨by simp,fun b => ?_⟩
+    simp only [List.count_cons]
+    omega
+  have useF : Output s f true f [] 1 := ⟨1,Expand.var⟩
+  have finish : Path s ⟨a,false,a,[f,f]⟩ ⟨f,false,f,[]⟩ :=
+    .one (.base (.hit useF (.hit useF .nil)))
+  exact ⟨f,f,rfl,_,_,_,seed,step,⟨rfl,rfl,rfl,cover⟩,.inr finish⟩
+
+end Ticket.Pump
+
+/- Ticket/Vectors.lean -/
+
+/-! Comprehensive expansive reachability for ordinary branching vector
+addition systems, following Schmitz. A deduction starts at the root and
+must finish in a specified leaf state at zero. The predicate on rules
+records exactly the rules used at least once. Expansion is structural. -/
+namespace Ticket.BV
+
+inductive Rule where
+  | inc (q i r : Nat)
+  | dec (q i r : Nat)
+  | fork (q r t : Nat)
+  deriving DecidableEq, Repr
+
+abbrev Vec := Nat → Nat
+abbrev Used := Rule → Prop
+
+def zero : Vec := fun _ => 0
+def plus (v w : Vec) : Vec := fun j => v j + w j
+def up (i : Nat) (v : Vec) : Vec := fun j => v j + if i = j then 1 else 0
+def empty : Used := fun _ => False
+def union (u w : Used) : Used := fun t => u t ∨ w t
+def add (r : Rule) (u : Used) : Used := fun t => t = r ∨ u t
+def support (rs : List Rule) : Used := fun t => t ∈ rs
+
+inductive Run (leaf : Nat) : Nat → Vec → Used → Prop where
+  | finish : Run leaf leaf zero empty
+  | inc {q i r v u : _} : Run leaf r (up i v) u → Run leaf q v (add (.inc q i r) u)
+  | dec {q i r v u : _} : Run leaf r v u → Run leaf q (up i v) (add (.dec q i r) u)
+  | fork {q r t v w u y : _} : Run leaf r v u → Run leaf t w y →
+      Run leaf q (plus v w) (add (.fork q r t) (union u y))
+  | expand {q i v u : _} : Run leaf q (up i (up i v)) u → Run leaf q (up i v) u
+
+def Comprehensive (rs : List Rule) (root leaf : Nat) :=
+  Run leaf root zero (support rs)
+
+/-- State atoms, counter atoms and the marker inhabit disjoint ranges. -/
+def state (q : Nat) := Ty.atom (2*q+1)
+def token (i : Nat) := Ty.atom (2*i+2)
+def mark := Ty.atom 0
+def pack := mark ⟶ mark ⟶ mark
+def stop (leaf : Nat) := mark ⟶ state leaf
+
+def code : Rule → Ty
+  | .inc q i r => (token i ⟶ mark ⟶ state r) ⟶ state q
+  | .dec q i r => token i ⟶ state r ⟶ state q
+  | .fork q r t => state r ⟶ state t ⟶ state q
+
+/-- Heads precede all variables carrying counters and markers.
+The newest position is listed first. -/
+def environment (rs : List Rule) (leaf : Nat) :=
+  mark :: pack :: stop leaf :: rs.map code
+
+def target (rs : List Rule) (root leaf : Nat) :=
+  close (environment rs leaf) (state root)
+
+variable {q i j r t leaf : Nat} {v w : Vec} {u y : Used} {a : Ty} {z : Ctx}
+  {f g : Rule}
+
+@[simp] theorem token_eq : token i = token j ↔ i = j := by
+  simp only [token,Ty.atom.injEq]; omega
+
+@[simp] theorem code_eq : code f = code g ↔ f = g := by
+  cases f <;> cases g <;> simp [code,token,state,mark] <;> omega
+
+@[simp] theorem code_mark : code f ≠ mark := by cases f <;> simp [code,mark]
+@[simp] theorem code_token : code f ≠ token i := by cases f <;> simp [code,token]
+@[simp] theorem code_pack : code f ≠ pack := by cases f <;> simp [code,pack,mark,token,state]
+@[simp] theorem code_stop : code f ≠ stop leaf := by cases f <;> simp [code,stop,mark,token,state]
+
+theorem up_comm (i j : Nat) (v : Vec) : up i (up j v) = up j (up i v) := by
+  funext t; simp only [up]; omega
+
+@[simp] theorem plus_zero (v : Vec) : plus v zero = v := by funext j; simp [plus,zero]
+@[simp] theorem zero_plus (v : Vec) : plus zero v = v := by funext j; simp [plus,zero]
+
+@[simp] theorem plus_up (i : Nat) (v w : Vec) :
+    plus v (up i w) = up i (plus v w) := by funext j; simp [plus,up,Nat.add_assoc]
+
+@[simp] theorem up_plus (i : Nat) (v w : Vec) :
+    plus (up i v) w = up i (plus v w) := by funext j; simp only [plus,up]; omega
+
+@[simp] theorem empty_union (u : Used) : union empty u = u := by
+  funext f; simp [empty,union]
+
+@[simp] theorem union_empty (u : Used) : union u empty = u := by
+  funext f; simp [empty,union]
+
+@[simp] theorem add_union (f : Rule) (u y : Used) :
+    union (add f u) y = add f (union u y) := by funext g; simp [union,add,or_assoc]
+
+def counts (z : Ctx) : Vec := fun i => z.count (token i)
+def uses (z : Ctx) : Used := fun f => code f ∈ z
+
+@[simp] theorem counts_nil : counts [] = zero := by funext i; simp [counts,zero]
+@[simp] theorem uses_nil : uses [] = empty := by funext f; simp [uses,empty]
+
+@[simp] theorem counts_mark (z : Ctx) : counts (mark::z) = counts z := by
+  funext i; simp [counts,mark,token]
+
+@[simp] theorem counts_token (i : Nat) (z : Ctx) :
+    counts (token i::z) = up i (counts z) := by
+  funext j; simp [counts,List.count_cons,up]
+
+@[simp] theorem counts_arrow (a b : Ty) (z : Ctx) :
+    counts ((a ⟶ b)::z) = counts z := by funext i; simp [counts,token]
+
+@[simp] theorem counts_code (f : Rule) (z : Ctx) :
+    counts (code f::z) = counts z := by cases f <;> simp [code]
+
+@[simp] theorem uses_mark (z : Ctx) : uses (mark::z) = uses z := by funext f; simp [uses]
+@[simp] theorem uses_token (i : Nat) (z : Ctx) : uses (token i::z) = uses z := by
+  funext f; simp [uses]
+@[simp] theorem uses_stop (leaf : Nat) (z : Ctx) : uses (stop leaf::z) = uses z := by
+  funext f; simp [uses]
+@[simp] theorem uses_pack (z : Ctx) : uses (pack::z) = uses z := by funext f; simp [uses]
+@[simp] theorem uses_code (f : Rule) (z : Ctx) : uses (code f::z) = add f (uses z) := by
+  funext g; simp [uses,add]
+
+theorem counts_env (rs : List Rule) (leaf : Nat) :
+    counts (environment rs leaf) = zero := by
+  suffices h : counts (rs.map code) = zero by
+    unfold environment; rw [counts_mark]; unfold pack stop; simp [h]
+  induction rs <;> simp_all
+
+theorem uses_env (rs : List Rule) (leaf : Nat) :
+    uses (environment rs leaf) = support rs := by
+  simp only [environment,uses_mark,uses_pack,uses_stop]
+  funext f
+  simp [uses,support]
+
+/-- In reverse proof search a shared counter is expanded before a rule. -/
+inductive Drop : Vec → Vec → Prop where
+  | refl (v : Vec) : Drop v v
+  | share (i : Nat) (v : Vec) : Drop (up i (up i v)) (up i v)
+  | trans {v w z : Vec} : Drop v w → Drop w z → Drop v z
+
+theorem Drop.plus (h : Drop v w) (z : Vec) : Drop (BV.plus v z) (BV.plus w z) := by
+  induction h with
+  | refl => exact .refl _
+  | share => simp only [up_plus]; exact .share ..
+  | trans _ _ ih jh => exact .trans ih jh
+
+theorem Drop.up (h : Drop v w) (i : Nat) : Drop (BV.up i v) (BV.up i w) := by
+  simpa using h.plus (BV.up i zero)
+
+theorem Drop.run (h : Drop v w) (p : Run leaf q v u) : Run leaf q w u := by
+  induction h with
+  | refl => exact p
+  | share => exact .expand p
+  | trans _ _ ih jh => exact jh (ih p)
+
+theorem counted {l r z : Ctx} (e : Merge l r z) :
+    Drop (plus (counts l) (counts r)) (counts z) := by
+  have no (a : Ty) (t : Ctx) (h : ¬ ∃ i, a = token i) : counts (a::t) = counts t := by
+    funext i
+    simp [counts,show a ≠ token i from fun e => h ⟨i,e⟩]
+  induction e with
+  | nil => rw [counts_nil,plus_zero]; exact .refl _
+  | @left l r z a _ ih | @right l r z a _ ih =>
+    by_cases d : ∃ i, a = token i
+    · obtain ⟨i,rfl⟩ := d
+      simp only [counts_token,up_plus,plus_up]
+      exact ih.up i
+    · simp only [fun t => no a t d]; exact ih
+  | @both l r z a _ ih =>
+    by_cases d : ∃ i, a = token i
+    · obtain ⟨i,rfl⟩ := d
+      rw [counts_token,counts_token,counts_token,up_plus,plus_up]
+      exact .trans (.share ..) (ih.up i)
+    · simp only [fun t => no a t d]; exact ih
+
+theorem used {l r z : Ctx} (e : Merge l r z) :
+    uses z = union (uses l) (uses r) := by
+  funext f
+  simp only [uses,union]
+  induction e <;> simp_all only [List.mem_cons,List.not_mem_nil] <;> grind
+
+end Ticket.BV
+
+/- Ticket/Decode.lean -/
+
+/-! From ticket proofs to comprehensive deductions. The interpretation
+of an arrow adds the resources of its argument. Shared counter positions
+are recovered by expansion, and the rule set is the union of uses. -/
+namespace Ticket.BV
+open Boundary
+
+variable {q i j r t leaf n : Nat} {v w : Vec} {u y : Used} {a b : Ty} {z : Ctx}
+  {f : Rule} {k : Bool}
+
+theorem Drop.small (d : Drop v w) (lim : ∀ i, v i ≤ 1) : w = v := by
+  induction d with
+  | refl => rfl
+  | share i _ => have := lim i; simp [BV.up] at this
+  | trans _ _ ih jh =>
+    obtain rfl := ih lim
+    exact jh lim
+
+def Atomic (leaf j : Nat) (v : Vec) (u : Used) :=
+  (j = 0 → v = zero ∧ u = empty) ∧
+  (∀ q, j = 2*q+1 → Run leaf q v u) ∧
+  (∀ i, j = 2*i+2 → v = up i zero ∧ u = empty)
+
+def Means (leaf : Nat) : Ty → Vec → Used → Prop
+  | .atom j => Atomic leaf j
+  | .arr a b => fun v u => ∀ w y, Means leaf a w y → Means leaf b (plus v w) (union u y)
+
+@[simp] theorem state_iff : Means leaf (state q) v u ↔ Run leaf q v u := by
+  simp only [Means,state,Atomic]
+  constructor
+  · exact fun h => h.2.1 q rfl
+  · exact fun h => ⟨by omega,fun r e => by rw [show r = q by omega]; exact h,by omega⟩
+
+@[simp] theorem token_iff : Means leaf (token i) v u ↔ v = up i zero ∧ u = empty := by
+  simp only [Means,token,Atomic]
+  constructor
+  · exact fun h => h.2.2 i rfl
+  · exact fun h => ⟨by omega,by omega,fun r e => by rw [show r = i by omega]; exact h⟩
+
+@[simp] theorem mark_iff : Means leaf mark v u ↔ v = zero ∧ u = empty := by
+  simp only [Means,mark,Atomic]
+  exact ⟨fun h => h.1 trivial,fun h => ⟨fun _ => h,by omega,by omega⟩⟩
+
+theorem Means.drop (p : Means leaf a v u) (d : Drop v w) : Means leaf a w u := by
+  induction a generalizing v w u with
+  | atom j =>
+    obtain ⟨g,h,l⟩ := p
+    refine ⟨?_,fun q e => d.run (h q e),?_⟩
+    · intro e
+      obtain ⟨rfl,rfl⟩ := g e
+      exact ⟨d.small (fun _ => Nat.zero_le _),rfl⟩
+    · intro i e
+      obtain ⟨rfl,rfl⟩ := l i e
+      exact ⟨d.small (by intro j; simp [up,zero]; split <;> decide),rfl⟩
+  | arr a b _ ih =>
+    intro z y g
+    exact ih (p _ _ g) (d.plus z)
+
+/-- The marker carries no counters or rules. -/
+theorem means_pack : Means leaf pack zero empty := by
+  intro v u g w y h
+  obtain ⟨rfl,rfl⟩ := mark_iff.mp g
+  obtain ⟨rfl,rfl⟩ := mark_iff.mp h
+  simp
+
+theorem means_stop (leaf : Nat) : Means leaf (stop leaf) zero empty := by
+  intro v u g
+  obtain ⟨rfl,rfl⟩ := mark_iff.mp g
+  simpa using (Run.finish (leaf := leaf))
+
+theorem means_code (f : Rule) : Means leaf (code f) zero (add f empty) := by
+  cases f with
+  | inc q i r =>
+    intro v u g
+    have d := g _ _ (token_iff.mpr ⟨rfl,rfl⟩) _ _ (mark_iff.mpr ⟨rfl,rfl⟩)
+    simp only [plus_zero,plus_up,union_empty,state_iff] at d
+    simpa using (Run.inc (q := q) d)
+  | dec q i r =>
+    intro v u g w y h
+    obtain ⟨rfl,rfl⟩ := token_iff.mp g
+    simpa using (Run.dec (i := i) (q := q) (state_iff.mp h))
+  | fork q r t =>
+    intro v u g w y h
+    simpa using (Run.fork (q := q) (state_iff.mp g) (state_iff.mp h))
+
+/-- Only marker and counter types may be introduced inside the body. -/
+def Inner (a : Ty) := a = mark ∨ ∃ i, a = token i
+
+def Positive : Ty → Prop
+  | .atom _ => True
+  | .arr x y => Inner x ∧ Positive y
+
+def Context (leaf : Nat) (z : Ctx) :=
+  ∀ a ∈ z, Means leaf a (counts [a]) (uses [a]) ∧
+    ∀ x y, (x ⟶ y) ∈ a.spine → Positive x
+
+theorem inner_ok (h : Inner a) :
+    Means leaf a (counts [a]) (uses [a]) ∧ ∀ x y, (x ⟶ y) ∈ a.spine → Positive x := by
+  rcases h with rfl | ⟨i,rfl⟩
+  · refine ⟨by simp,by simp [mark,Ty.spine]⟩
+  · refine ⟨by simp,by simp [token,Ty.spine]⟩
+
+theorem ctx_env (rs : List Rule) (leaf : Nat) : Context leaf (environment rs leaf) := by
+  intro a i
+  simp only [environment,List.mem_cons,List.mem_map] at i
+  rcases i with rfl|rfl|rfl|⟨r,_,rfl⟩
+  · exact inner_ok (.inl rfl)
+  · refine ⟨?_,?_⟩
+    · rw [uses_pack,uses_nil,show counts [pack] = zero by simp [pack]]
+      exact means_pack
+    · simp [pack,mark,Ty.spine]
+      rintro _ _ (⟨rfl,_⟩|⟨rfl,_⟩) <;> trivial
+  · refine ⟨?_,?_⟩
+    · rw [uses_stop,uses_nil,show counts [stop leaf] = zero by simp [stop]]
+      exact means_stop leaf
+    · simp [stop,mark,state,Ty.spine,Positive]
+  · refine ⟨by simpa only [counts_code,counts_nil,uses_code,uses_nil] using
+      (means_code (leaf := leaf) r),?_⟩
+    cases r <;> simp [code,token,state,mark,Ty.spine,Positive,Inner]
+    · exact ⟨_,rfl⟩
+    all_goals rintro _ _ (⟨rfl,_⟩|⟨rfl,_⟩) <;> trivial
+
+theorem interpret (p : NF k z a n) (ctx : Context leaf z) (ok : k = true ∨ Positive a) :
+    Means leaf a (counts z) (uses z) := by
+  induction p with
+  | var => exact (ctx _ List.mem_cons_self).1
+  | neu _ ih => exact ih ctx (.inl rfl)
+  | @app x b l r z _ _ p _ e ih jh =>
+    have i := e.merge.subL.subset
+    have j := e.merge.subR.subset
+    obtain ⟨t,m,h⟩ := p.head rfl
+    have g := ih (fun a u => ctx _ (i u)) (.inl rfl)
+    have d := jh (fun a u => ctx _ (j u)) (.inr ((ctx _ (i m)).2 x b h))
+    rw [used e.merge]
+    exact (g _ _ d).drop (counted e.merge)
+  | @lam z x b _ _ ih =>
+    obtain ⟨l,r⟩ := (ok.resolve_left (by decide) : Inner x ∧ Positive b)
+    have c : Context leaf (x::z) := by
+      intro a j
+      rcases List.mem_cons.mp j with rfl | j
+      · exact inner_ok l
+      · exact ctx a j
+    have v := ih c (.inr r)
+    intro w y g
+    rcases l with rfl|⟨i,rfl⟩
+    · obtain ⟨rfl,rfl⟩ := mark_iff.mp g
+      simpa using v
+    · obtain ⟨rfl,rfl⟩ := token_iff.mp g
+      simpa using v
+
+theorem opened (z : Ctx) (q : Nat) :
+    binders (close z (state q)) = z ∧ result (close z (state q)) = state q := by
+  suffices h : ∀ a, binders (close z a) = binders a ++ z ∧ result (close z a) = result a by
+    simpa [state,binders,result] using h (state q)
+  induction z with
+  | nil => simp [close]
+  | cons x z ih =>
+    intro a
+    simpa [close,binders,result,List.append_assoc] using ih (x ⟶ a)
+
+theorem decode {rs : List Rule} (h : Prov (target rs q leaf)) :
+    Comprehensive rs q leaf := by
+  obtain ⟨_,d⟩ := (language_iff id _).mpr h
+  obtain ⟨_,g,_⟩ := open_outer d
+  obtain ⟨i,j⟩ := opened (environment rs leaf) q
+  unfold target at g
+  rw [List.append_nil,i,j] at g
+  have t := interpret g.normal (ctx_env _ leaf) (.inr trivial)
+  rwa [counts_env,uses_env,state_iff] at t
+
+end Ticket.BV
+
+/- Ticket/Stock.lean -/
+
+/-! Distribute counter positions without reordering them. The rule heads
+form a separate, older suffix. Their exact list is a filter of a fixed
+enumeration by the set used in the current deduction. -/
+namespace Ticket.BV
+
+variable {z l r w : Ctx} {a : Ty} {v x y : Vec} {i : Nat} {f : Rule}
+  {u t : Used} {rs : List Rule}
+
+theorem append_merge (h : Merge l r z) {a b c : Ctx} (g : Merge a b c) :
+    Merge (l ++ a) (r ++ b) (z ++ c) := by
+  induction h with
+  | nil => exact g
+  | left _ ih => exact .left ih
+  | right _ ih => exact .right ih
+  | both _ ih => exact .both ih
+
+theorem self (z : Ctx) : Merge z z z := Merge.absorb (.refl _)
+
+noncomputable def heads (rs : List Rule) (u : Used) : Ctx := by
+  classical
+  exact (rs.filter fun r => decide (u r)).map code
+
+theorem merge_heads (rs : List Rule) (u t : Used) :
+    Merge (heads rs u) (heads rs t) (heads rs (union u t)) := by
+  classical
+  induction rs with
+  | nil => exact .nil
+  | cons a rs ih =>
+    unfold heads at *
+    by_cases j : u a <;> by_cases k : t a <;>
+      simp only [List.filter_cons,union,decide_eq_true_eq,j,k,or_true,true_or,
+        false_or,if_true,if_false,List.map_cons] <;>
+      first | exact .both ih | exact .left ih | exact .right ih | exact ih
+
+theorem one_head (nd : rs.Nodup) (i : f ∈ rs) : heads rs (add f empty) = [code f] := by
+  classical
+  unfold heads
+  suffices g : (rs.filter fun a => decide (add f empty a)) = [f] by rw [g]; rfl
+  induction rs with
+  | nil => cases i
+  | cons a rs ih =>
+    obtain ⟨ne,d⟩ := List.nodup_cons.mp nd
+    simp only [List.filter_cons,decide_eq_true_eq]
+    rcases List.mem_cons.mp i with rfl|i
+    · rw [if_pos (show add f empty f from .inl rfl)]
+      have h : (rs.filter fun a => decide (add f empty a)) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro a j
+        simpa [add,empty] using (show a ≠ f from fun e => ne (e ▸ j))
+      rw [h]
+    · rw [if_neg (show ¬ add f empty a from fun h => (h.elim (fun e => ne (e ▸ i)) id))]
+      exact ih d i
+
+theorem add_merge (nd : rs.Nodup) (i : f ∈ rs) (t : Used) :
+    Merge [code f] (heads rs t) (heads rs (add f t)) := by
+  simpa only [one_head nd i,add_union,empty_union] using merge_heads rs (add f empty) t
+
+theorem heads_all (rs : List Rule) : heads rs (support rs) = rs.map code := by
+  classical
+  unfold heads
+  apply congrArg (List.map code)
+  exact List.filter_eq_self.mpr (fun _ j => by simp only [decide_eq_true_eq]; exact j)
+
+theorem heads_empty (rs : List Rule) : heads rs empty = [] := by
+  classical
+  simp only [heads,List.map_eq_nil_iff,List.filter_eq_nil_iff]
+  intro _ _
+  simp only [decide_eq_true_eq]
+  exact fun e => e
+
+def Stock (z : Ctx) := ∀ a ∈ z, Inner a
+
+theorem Stock.cons (d : Stock z) (i : Inner a) : Stock (a::z) := by
+  intro b j
+  rcases List.mem_cons.mp j with rfl|j
+  · exact i
+  · exact d b j
+
+theorem Stock.sub (d : Stock z) (h : l ⊆ z) : Stock l := fun a i => d a (h i)
+
+theorem up_inj (e : up i x = up i y) : x = y := by
+  funext j
+  have := congrFun e j
+  simp only [up] at this
+  omega
+
+theorem up_mem (e : counts z = up i v) : token i ∈ z := by
+  apply List.count_pos_iff.mp
+  change 0 < counts z i
+  rw [e]; simp [up]
+
+theorem remove (e : counts z = up i v) :
+    ∃ l, Merge [token i] l z ∧ counts l = v := by
+  obtain ⟨a,b,rfl⟩ := List.append_of_mem (up_mem e)
+  have j : Merge [token i] (a ++ b) (a ++ token i::b) := by
+    simpa only [List.nil_append] using
+      append_merge (Merge.empty a).swap (Merge.left (a := token i) (Merge.empty b).swap)
+  refine ⟨_,j,up_inj (i := i) ?_⟩
+  rw [← e]
+  funext k
+  simp only [up,counts,List.count_append,List.count_cons,beq_iff_eq,token_eq]
+  omega
+
+theorem duplicate (e : counts z = up i v) :
+    ∃ l, Squeeze l z ∧ counts l = up i (up i v) ∧ l ⊆ z := by
+  obtain ⟨a,b,rfl⟩ := List.append_of_mem (up_mem e)
+  refine ⟨a ++ token i :: token i :: b,?_,?_,?_⟩
+  · clear e
+    induction a with
+    | nil => exact .share (.refl _)
+    | cons _ _ ih => exact .keep ih
+  · rw [← e]
+    funext k
+    simp only [up,counts,List.count_append,List.count_cons,beq_iff_eq,token_eq]
+    omega
+  · intro t j
+    simp only [List.mem_append,List.mem_cons] at *
+    grind
+
+theorem pred {v : Vec} (h : 0 < v i) : ∃ w, v = up i w := by
+  refine ⟨fun j => v j - (if i = j then 1 else 0),?_⟩
+  funext j
+  by_cases e : i = j
+  · subst j; simp [up]; omega
+  · simp [up,e]
+
+theorem distribute (d : Stock z) (e : counts z = plus x y) :
+    ∃ l r, Merge l r z ∧ counts l = x ∧ counts r = y := by
+  induction z generalizing x y with
+  | nil =>
+    rw [counts_nil] at e
+    refine ⟨_,_,.nil,?_,?_⟩ <;> rw [counts_nil] <;> funext i <;>
+      have h := congrFun e i <;> simp only [plus,zero] at * <;> omega
+  | cons a z ih =>
+    have sub := d.sub (List.subset_cons_of_subset a (List.Subset.refl z))
+    rcases d a List.mem_cons_self with rfl|⟨i,rfl⟩
+    · rw [counts_mark] at e
+      obtain ⟨_,_,p,j,k⟩ := ih sub e
+      exact ⟨_,_,.both p,by rw [counts_mark,j],by rw [counts_mark,k]⟩
+    rw [counts_token] at e
+    have g := congrFun e i
+    simp only [up,plus,if_true] at g
+    by_cases j : 0 < x i
+    · obtain ⟨w,rfl⟩ := pred j
+      rw [up_plus] at e
+      obtain ⟨_,_,p,t,u⟩ := ih sub (up_inj e)
+      exact ⟨_,_,.left p,by rw [counts_token,t],u⟩
+    · obtain ⟨w,rfl⟩ := pred (v := y) (i := i) (by omega)
+      rw [plus_up] at e
+      obtain ⟨_,_,p,t,u⟩ := ih sub (up_inj e)
+      exact ⟨_,_,.right p,t,by rw [counts_token,u]⟩
+
+end Ticket.BV
+
+/- Ticket/Encode.lean -/
+
+/-! From comprehensive deductions to arbitrarily large ticket proofs.
+At each state the newest marker is used. At a split it occurs on both
+sides. A decrement takes its counter before its state argument. -/
+namespace Ticket.BV
+open Boundary
+
+variable {z l r : Ctx} {u y : Used} {v : Vec} {leaf q i m n : Nat}
+  {rs : List Rule} {f : Rule}
+
+noncomputable def tail (rs : List Rule) (leaf : Nat) (z : Ctx) (u : Used) :=
+  (z ++ [pack,stop leaf]) ++ heads rs u
+
+theorem head_merge (d : rs.Nodup) (j : f ∈ rs) (z : Ctx) (u : Used) :
+    Merge [code f] (tail rs leaf z u) (tail rs leaf z (add f u)) :=
+  append_merge (Merge.empty _).swap (add_merge d j u)
+
+theorem forks (rs : List Rule) (d : Merge l r z) (u y : Used) :
+    Merge (tail rs leaf l u) (tail rs leaf r y) (tail rs leaf z (union u y)) :=
+  append_merge (append_merge d (self _)) (merge_heads _ _ _)
+
+theorem dec_merge (nd : rs.Nodup) (j : f ∈ rs) (d : Merge [token i] l z) (u : Used) :
+    Merge [token i,code f] (tail rs leaf l u) (tail rs leaf z (add f u)) := by
+  exact append_merge (append_merge d (Merge.empty _).swap) (add_merge nd j u)
+
+/-- Pack a nonempty list of markers, using the oldest marker at least
+twice so the packing head occurs even on a leaf with a single marker. -/
+theorem more_marks (p : NF false (mark::z ++ [pack]) mark n) :
+    ∃ t, n < t ∧ NF false (mark::z ++ [pack]) mark t := by
+  have i : [pack].Sublist (z ++ [pack]) := List.sublist_append_right ..
+  have g := NF.app (a := mark) (b := mark ⟶ mark) .var p
+    (.right (Merge.absorb i).swap)
+  have h := NF.app g (.neu .var) (.both (Merge.empty _))
+  exact ⟨_,by omega,.neu h⟩
+
+theorem markers (z : Ctx) (d : Stock z) (e : counts z = zero) (b : Nat) :
+    ∃ n, b < n ∧ NF false (mark::z ++ [pack]) mark n := by
+  induction z with
+  | nil =>
+    have p := NF.app (a := mark) (b := mark ⟶ mark) .var (.neu .var) (.right (.left .nil))
+    have g := NF.neu (NF.app p (.neu .var) (.both (.left .nil)))
+    clear d e
+    induction b with
+    | zero => exact ⟨_,by decide,g⟩
+    | succ b ih =>
+      obtain ⟨_,l,h⟩ := ih
+      obtain ⟨_,i,u⟩ := more_marks (z := []) h
+      exact ⟨_,by omega,u⟩
+  | cons a z ih =>
+    have sub := d.sub (List.subset_cons_of_subset a (List.Subset.refl z))
+    rcases d _ List.mem_cons_self with rfl|⟨i,rfl⟩
+    · obtain ⟨_,l,h⟩ := ih sub (by simpa using e)
+      have i : [pack].Sublist (z ++ [pack]) := List.sublist_append_right ..
+      have g := NF.app (a := mark) (b := mark ⟶ mark) .var h
+        (.right (Merge.absorb i).swap)
+      exact ⟨_,by omega,.neu (.app g (.neu .var) (.right (Merge.empty _)))⟩
+    · rw [counts_token] at e
+      have := congrFun e i
+      simp [up,zero] at this
+
+theorem leaf_proof (d : Stock z) (e : counts z = zero) (b : Nat) :
+    ∃ n, b < n ∧ NF false (mark :: tail rs leaf z empty) (state leaf) n := by
+  obtain ⟨_,l,h⟩ := markers z d e b
+  have g : Merge [stop leaf] (z ++ [pack]) (z ++ [pack,stop leaf]) := by
+    have p : Merge [stop leaf] [pack] [pack,stop leaf] := .right (.left .nil)
+    simpa only [List.nil_append] using append_merge (Merge.empty z).swap p
+  rw [tail,heads_empty,List.append_nil]
+  exact ⟨_,by omega,.neu (.app .var h (.right g))⟩
+
+theorem Run.realize (p : Run leaf q v u) (nd : rs.Nodup)
+    (sub : ∀ f, u f → f ∈ rs) (d : Stock z) (e : counts z = v) (b : Nat) :
+    ∃ n, b < n ∧ NF false (mark :: tail rs leaf z u) (state q) n := by
+  induction p generalizing z with
+  | finish => exact leaf_proof d e b
+  | @inc q i r v u _ ih =>
+    have j := sub _ (.inl rfl)
+    have k : Stock (token i::mark::z) := (d.cons (.inl rfl)).cons (.inr ⟨_,rfl⟩)
+    obtain ⟨n,l,h⟩ := ih (fun _ m => sub _ (.inr m)) k (by simp [e])
+    have g : NF false (mark :: tail rs leaf z u) (token i ⟶ mark ⟶ state r) (n+1+1) :=
+      .lam (.lam h)
+    have t := head_merge (leaf := leaf) nd j z u
+    exact ⟨_,by omega,.neu (.app .var g (.right t))⟩
+  | @dec q i r v u _ ih =>
+    have j := sub _ (.inl rfl)
+    obtain ⟨w,x,c⟩ := remove e
+    obtain ⟨_,l,h⟩ := ih (fun _ m => sub _ (.inr m)) (d.sub x.subR.subset) c
+    have g : NF true [token i,code (.dec q i r)] (state r ⟶ state q) 4 :=
+      .app .var (.neu .var) (.right (.left .nil))
+    exact ⟨_,by omega,.neu (.app g h (.right (dec_merge nd j x u)))⟩
+  | @fork q r t v w u y _ _ ih jh =>
+    have j := sub _ (.inl rfl)
+    obtain ⟨l,_,g,c,k⟩ := distribute d e
+    obtain ⟨n,lt,p⟩ := ih (fun _ m => sub _ (.inr (.inl m))) (d.sub g.subL.subset) c
+    obtain ⟨_,_,h⟩ := jh (fun _ m => sub _ (.inr (.inr m))) (d.sub g.subR.subset) k
+    have x : NF true (mark :: tail rs leaf l (add (.fork q r t) u))
+        (state t ⟶ state q) (1+n+1) := .app .var p (.right (head_merge nd j l u))
+    have m := forks (leaf := leaf) rs g (add (.fork q r t) u) y
+    rw [add_union] at m
+    exact ⟨_,by omega,.neu (.app x h (.both m))⟩
+  | @expand q i v u _ ih =>
+    obtain ⟨_,g,c,j⟩ := duplicate e
+    obtain ⟨_,l,h⟩ := ih sub (d.sub j) c
+    have lift {w z : Ctx} (g : Squeeze w z) (r : Ctx) :
+        Squeeze (w ++ r) (z ++ r) := by
+      induction g with
+      | nil => exact .refl _
+      | keep _ ih => exact .keep ih
+      | share _ ih => exact .share ih
+    exact ⟨_,l,h.squeeze (.keep (lift (lift g _) _))⟩
+
+theorem encode (nd : rs.Nodup) (p : Comprehensive rs q leaf) (b : Nat) :
+    ∃ n, b < n ∧ NF false [] (target rs q leaf) n := by
+  obtain ⟨_,l,h⟩ := Run.realize p nd (fun _ i => i) (z := []) (by simp [Stock]) counts_nil b
+  rw [tail,heads_all] at h
+  suffices u : ∀ (z : Ctx) (a : Ty) n, b < n → NF false z a n →
+      ∃ j, b < j ∧ NF false [] (close z a) j from u (environment rs leaf) _ _ l h
+  intro z
+  induction z with
+  | nil => exact fun _ _ l h => ⟨_,l,h⟩
+  | cons x z ih => exact fun _ _ l h => ih _ _ (Nat.lt_succ_of_lt l) (.lam h)
+
+theorem reduction (nd : rs.Nodup) (q leaf : Nat) :
+    (Comprehensive rs q leaf ↔ Prov (target rs q leaf)) ∧
+    (Comprehensive rs q leaf ↔ ¬ Listed (Inhabitant (target rs q leaf))) := by
+  have i : Comprehensive rs q leaf → ¬ Listed (Inhabitant (target rs q leaf)) := by
+    rw [finite_inhabitants]
+    rintro p ⟨m,g⟩
+    obtain ⟨_,l,h⟩ := encode nd p m
+    exact Nat.not_lt_of_ge (g _ h) l
+  have g : ¬ Listed (Inhabitant (target rs q leaf)) → Prov (target rs q leaf) := by
+    intro inf
+    apply (inhabitant_iff _).mp
+    exact Classical.byContradiction fun h => inf ⟨[],fun t x => False.elim (h ⟨t,x⟩)⟩
+  exact ⟨⟨fun p => g (i p),decode⟩,⟨i,fun p => decode (g p)⟩⟩
+
+theorem order (rs : List Rule) (q leaf : Nat) : (target rs q leaf).order ≤ 3 := by
+  have le : ∀ a ∈ environment rs leaf, Ty.order a ≤ 2 := by
+    intro a i
+    simp only [environment,List.mem_cons,List.mem_map] at i
+    rcases i with rfl|rfl|rfl|⟨r,_,rfl⟩
+    · decide
+    · decide
+    · simp [stop,mark,state,Ty.order]
+    · cases r <;> simp [code,state,mark,token,Ty.order]
+  suffices g : ∀ (z : Ctx) (a : Ty), (∀ t ∈ z, Ty.order t ≤ 2) → a.order ≤ 3 →
+      (close z a).order ≤ 3 from g _ _ le (by simp [state,Ty.order])
+  intro z
+  induction z with
+  | nil => exact fun _ _ h => h
+  | cons x z ih =>
+    intro a f h
+    exact ih _ (fun _ j => f _ (.tail _ j)) (by have := f x (.head _); rw [Ty.order]; omega)
+
+end Ticket.BV
+
+/- Ticket/EncodingSize.lean -/
+
+/-! Compare explicit binary input weights. Each source record has a
+tag and three binary identifiers. Atom names are neither unary integers
+nor unit-cost symbols in the target weight. -/
+namespace Ticket.BV
+open Ticket.Complexity
+
+def recordBits : Rule → Nat
+  | .inc q i r | .dec q i r | .fork q i r => q.log2 + i.log2 + r.log2 + 5
+
+def inputBits (rs : List Rule) (root leaf : Nat) :=
+  (rs.map recordBits).sum + root.log2 + leaf.log2 + 2
+
+theorem name_bound (i j : Nat) (l : 0 < j) (h : j ≤ 2*i+2) :
+    j.log2 ≤ i.log2 + 2 := by
+  have g := @Nat.lt_log2_self i
+  apply Nat.le_of_lt_succ
+  rw [Nat.log2_lt (by omega),Nat.pow_succ _ (i.log2+2),Nat.pow_succ _ (i.log2+1)]
+  omega
+
+theorem record_bound (f : Rule) : Complexity.bits (code f) + 1 ≤ 4 * recordBits f := by
+  have a (q : Nat) := name_bound q (2*q+1) (by omega) (by omega)
+  have b (q : Nat) := name_bound q (2*q+2) (by omega) (Nat.le_refl _)
+  have z : Nat.log2 0 = 0 := rfl
+  cases f with
+  | inc q i r | dec q i r | fork q i r =>
+    have := a q
+    have := a i
+    have := b i
+    have := a r
+    simp only [code,Complexity.bits,recordBits,state,token,mark,z] <;> omega
+
+theorem size_bound (rs : List Rule) (root leaf : Nat) :
+    Complexity.bits (target rs root leaf) ≤ 4 * inputBits rs root leaf + 20 := by
+  have hs : weight (rs.map code) ≤ 4 * (rs.map recordBits).sum := by
+    induction rs with
+    | nil => simp
+    | cons f rs ih =>
+      have := record_bound f
+      simp only [List.map_cons,wCons,wTy,List.sum_cons]; omega
+  have := name_bound root (2*root+1) (by omega) (by omega)
+  have := name_bound leaf (2*leaf+1) (by omega) (by omega)
+  have z : Nat.log2 0 = 0 := rfl
+  rw [target,(wClose ..).1]
+  simp only [environment,pack,stop,state,mark,wCons,wTy,Complexity.bits,inputBits,z]
+  omega
+
+theorem exact_order {rs : List Rule} (root leaf : Nat)
+    {q i r : Nat} (h : Rule.inc q i r ∈ rs) : (target rs root leaf).order = 3 := by
+  have mem : code (.inc q i r) ∈ Boundary.binders (target rs root leaf) := by
+    rw [target,(opened ..).1]
+    exact .tail _ (.tail _ (.tail _ (List.mem_map.mpr ⟨_,h,rfl⟩)))
+  apply Nat.le_antisymm (order _ _ _)
+  apply Nat.le_of_not_gt
+  intro g
+  have := Boundary.binder_low (Nat.le_of_lt_succ g) mem
+  simp [code,token,mark,state,Ty.order] at this
+
+end Ticket.BV
+
 /- Ticket.lean -/
 
 
@@ -11555,3 +13211,77 @@ example (W : List Ctx) :
 #print axioms Ticket.Blocks.Alternating.height
 #print axioms Ticket.Blocks.Alternating.finite_each
 #print axioms Ticket.Blocks.Alternating.obstruction
+
+/-! All-order pumping, including a nonempty path of layer contexts. -/
+example (a : Ty) : ¬ Listed (Inhabitant a) ↔
+    ∃ x b, a = (x ⟶ b) ∧ ∃ p r n,
+      Pump.Output a.subs p.top p.mode p.target p.holes n ∧
+      Pump.Path a.subs p r ∧ Pump.Fits p r ∧
+      (r = ⟨x,false,b,[]⟩ ∨ Pump.Path a.subs r ⟨x,false,b,[]⟩) :=
+  Pump.pumping a
+
+example (a : Ty) : ¬ Listed (Inhabitant a) ↔
+    ∃ n, Pump.cap a.subs 0 [] + 1 < n ∧ NF false [] a n := Pump.threshold a
+
+example (a : Ty) : Pump.finite a = true ↔ Listed (Inhabitant a) := Pump.finite_iff a
+example (a : Ty) : Pump.finite a = false ↔ ¬ Listed (Inhabitant a) := Pump.infinite_iff a
+example (a : Ty) : Decidable (Listed (Inhabitant a)) := Pump.decision a
+example {α : Type} (o : Ty → α) (a : Ty) :
+    Pump.finite a = true ↔ Listed (Language o a) := Pump.finite_shapes o a
+
+example : Pump.finite Blocks.Alternating.A = false :=
+  (Pump.infinite_iff _).mpr Blocks.Alternating.infinite
+
+example (a : Ty) : Pump.RootPump ((a ⟶ a) ⟶ a ⟶ a) := Pump.iterator_pump a
+
+#print axioms Ticket.Pump.Layer.fill
+#print axioms Ticket.Pump.expose
+#print axioms Ticket.Pump.closed_iff
+#print axioms Ticket.Pump.Batch.grow
+#print axioms Ticket.Pump.pair
+#print axioms Ticket.Pump.ends
+#print axioms Ticket.Pump.cap_mono
+#print axioms Ticket.Pump.Layer.info
+#print axioms Ticket.Pump.Slot.replace
+#print axioms Ticket.Pump.Edge.lift
+#print axioms Ticket.Pump.Path.lift
+#print axioms Ticket.Pump.heavy
+#print axioms Ticket.Pump.Pumps.unbounded
+#print axioms Ticket.Pump.chain
+#print axioms Ticket.Pump.large
+#print axioms Ticket.Pump.root_pump_iff
+#print axioms Ticket.Pump.pumping
+#print axioms Ticket.Pump.threshold
+#print axioms Ticket.Pump.finite
+#print axioms Ticket.Pump.finite_iff
+#print axioms Ticket.Pump.infinite_iff
+#print axioms Ticket.Pump.finite_shapes
+#print axioms Ticket.Pump.decision
+#print axioms Ticket.Pump.iterator_pump
+
+/-! Comprehensive expansive ordinary BVASS, with a duplicate-free rule list. -/
+example (rs : List BV.Rule) (nd : rs.Nodup) (q leaf : Nat) :
+    (BV.Run leaf q BV.zero (fun r => r ∈ rs) ↔ Prov (BV.target rs q leaf)) ∧
+    (BV.Run leaf q BV.zero (fun r => r ∈ rs) ↔ ¬ Listed (Inhabitant (BV.target rs q leaf))) :=
+  BV.reduction nd q leaf
+
+example (rs : List BV.Rule) (q leaf : Nat) : (BV.target rs q leaf).order ≤ 3 :=
+  BV.order rs q leaf
+example (rs : List BV.Rule) (root leaf q i r : Nat) (h : BV.Rule.inc q i r ∈ rs) :
+    (BV.target rs root leaf).order = 3 := BV.exact_order root leaf h
+example (rs : List BV.Rule) (q leaf : Nat) :
+    Complexity.bits (BV.target rs q leaf) ≤
+      4 * ((rs.map BV.recordBits).sum + q.log2 + leaf.log2 + 2) + 20 :=
+  BV.size_bound rs q leaf
+
+#print axioms Ticket.BV.code_eq
+#print axioms Ticket.BV.counted
+#print axioms Ticket.BV.interpret
+#print axioms Ticket.BV.decode
+#print axioms Ticket.BV.distribute
+#print axioms Ticket.BV.Run.realize
+#print axioms Ticket.BV.encode
+#print axioms Ticket.BV.reduction
+#print axioms Ticket.BV.order
+#print axioms Ticket.BV.exact_order
+#print axioms Ticket.BV.size_bound

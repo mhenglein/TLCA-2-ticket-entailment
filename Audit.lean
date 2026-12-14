@@ -303,3 +303,77 @@ example (W : List Ctx) :
 #print axioms Ticket.Blocks.Alternating.height
 #print axioms Ticket.Blocks.Alternating.finite_each
 #print axioms Ticket.Blocks.Alternating.obstruction
+
+/-! All-order pumping, including a nonempty path of layer contexts. -/
+example (a : Ty) : ¬ Listed (Inhabitant a) ↔
+    ∃ x b, a = (x ⟶ b) ∧ ∃ p r n,
+      Pump.Output a.subs p.top p.mode p.target p.holes n ∧
+      Pump.Path a.subs p r ∧ Pump.Fits p r ∧
+      (r = ⟨x,false,b,[]⟩ ∨ Pump.Path a.subs r ⟨x,false,b,[]⟩) :=
+  Pump.pumping a
+
+example (a : Ty) : ¬ Listed (Inhabitant a) ↔
+    ∃ n, Pump.cap a.subs 0 [] + 1 < n ∧ NF false [] a n := Pump.threshold a
+
+example (a : Ty) : Pump.finite a = true ↔ Listed (Inhabitant a) := Pump.finite_iff a
+example (a : Ty) : Pump.finite a = false ↔ ¬ Listed (Inhabitant a) := Pump.infinite_iff a
+example (a : Ty) : Decidable (Listed (Inhabitant a)) := Pump.decision a
+example {α : Type} (o : Ty → α) (a : Ty) :
+    Pump.finite a = true ↔ Listed (Language o a) := Pump.finite_shapes o a
+
+example : Pump.finite Blocks.Alternating.A = false :=
+  (Pump.infinite_iff _).mpr Blocks.Alternating.infinite
+
+example (a : Ty) : Pump.RootPump ((a ⟶ a) ⟶ a ⟶ a) := Pump.iterator_pump a
+
+#print axioms Ticket.Pump.Layer.fill
+#print axioms Ticket.Pump.expose
+#print axioms Ticket.Pump.closed_iff
+#print axioms Ticket.Pump.Batch.grow
+#print axioms Ticket.Pump.pair
+#print axioms Ticket.Pump.ends
+#print axioms Ticket.Pump.cap_mono
+#print axioms Ticket.Pump.Layer.info
+#print axioms Ticket.Pump.Slot.replace
+#print axioms Ticket.Pump.Edge.lift
+#print axioms Ticket.Pump.Path.lift
+#print axioms Ticket.Pump.heavy
+#print axioms Ticket.Pump.Pumps.unbounded
+#print axioms Ticket.Pump.chain
+#print axioms Ticket.Pump.large
+#print axioms Ticket.Pump.root_pump_iff
+#print axioms Ticket.Pump.pumping
+#print axioms Ticket.Pump.threshold
+#print axioms Ticket.Pump.finite
+#print axioms Ticket.Pump.finite_iff
+#print axioms Ticket.Pump.infinite_iff
+#print axioms Ticket.Pump.finite_shapes
+#print axioms Ticket.Pump.decision
+#print axioms Ticket.Pump.iterator_pump
+
+/-! Comprehensive expansive ordinary BVASS, with a duplicate-free rule list. -/
+example (rs : List BV.Rule) (nd : rs.Nodup) (q leaf : Nat) :
+    (BV.Run leaf q BV.zero (fun r => r ∈ rs) ↔ Prov (BV.target rs q leaf)) ∧
+    (BV.Run leaf q BV.zero (fun r => r ∈ rs) ↔ ¬ Listed (Inhabitant (BV.target rs q leaf))) :=
+  BV.reduction nd q leaf
+
+example (rs : List BV.Rule) (q leaf : Nat) : (BV.target rs q leaf).order ≤ 3 :=
+  BV.order rs q leaf
+example (rs : List BV.Rule) (root leaf q i r : Nat) (h : BV.Rule.inc q i r ∈ rs) :
+    (BV.target rs root leaf).order = 3 := BV.exact_order root leaf h
+example (rs : List BV.Rule) (q leaf : Nat) :
+    Complexity.bits (BV.target rs q leaf) ≤
+      4 * ((rs.map BV.recordBits).sum + q.log2 + leaf.log2 + 2) + 20 :=
+  BV.size_bound rs q leaf
+
+#print axioms Ticket.BV.code_eq
+#print axioms Ticket.BV.counted
+#print axioms Ticket.BV.interpret
+#print axioms Ticket.BV.decode
+#print axioms Ticket.BV.distribute
+#print axioms Ticket.BV.Run.realize
+#print axioms Ticket.BV.encode
+#print axioms Ticket.BV.reduction
+#print axioms Ticket.BV.order
+#print axioms Ticket.BV.exact_order
+#print axioms Ticket.BV.size_bound

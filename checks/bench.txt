@@ -1,2 +1,2 @@
-PASS reversed application = false in 3 ms
-PASS Z = true in 6 ms
+PASS reversed application = false in 0 ms
+PASS Z = true in 7 ms

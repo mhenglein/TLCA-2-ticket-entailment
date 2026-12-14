@@ -9,3 +9,5 @@ import Ticket.Inhabitants
 import Ticket.Positions
 import Ticket.Classification
 import Ticket.Beyond
+import Ticket.Pumping
+import Ticket.EncodingSize

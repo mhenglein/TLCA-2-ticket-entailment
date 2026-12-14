@@ -99,3 +99,24 @@ def main : IO Unit := do
   checkBool "alternating example outside uniform condition"
     (decide (Blocks.Uniform (Boundary.binders Blocks.Alternating.A) Blocks.Alternating.p)) false
   checkBool "empty slice at an atom" (Blocks.finiteSlice [] a) true
+  checkBool "hole multiplicity may increase"
+    (decide (Pump.Covers [a,b] [b,a,b])) true
+  checkBool "hole multiplicity may not drop"
+    (decide (Pump.Covers [a,b,a] [a,b,b])) false
+  checkBool "new hole type excluded"
+    (decide (Pump.Covers [a] [a,b])) false
+  checkBool "pump needs matching binder"
+    (decide (Pump.Fits ⟨a,false,c,[b]⟩ ⟨b,false,c,[b]⟩)) false
+  checkBool "pump needs matching mode"
+    (decide (Pump.Fits ⟨a,false,c,[b]⟩ ⟨a,true,c,[b]⟩)) false
+  checkBool "pump allows reordered holes"
+    (decide (Pump.Fits ⟨a,false,c,[a,b]⟩ ⟨a,false,c,[b,a,b]⟩)) true
+  checkBool "empty layer palette" (Pump.cap [] 0 [] == 0) true
+  checkBool "opening layer offers" ((Pump.offers [a] 0 []).length == 4) true
+  let rs : List BV.Rule := [.inc 0 0 1, .fork 1 2 2, .dec 2 0 3]
+  checkBool "BVASS distinct rules" (decide rs.Nodup) true
+  checkBool "BVASS order three" ((BV.target rs 0 3).order == 3) true
+  checkBool "BVASS marker newest"
+    ((Boundary.binders (BV.target rs 0 3)).head? == some BV.mark) true
+  checkBool "BVASS binary size"
+    (decide (Complexity.bits (BV.target rs 0 3) ≤ 4 * BV.inputBits rs 0 3 + 20)) true

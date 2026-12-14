@@ -1,0 +1,21 @@
+PASS 6 simultaneous batch tests
+PASS unfilled hole, order 1, through 9 nodes, costs []
+PASS shared function, order 3, through 10 nodes, costs [10]
+PASS two equal binders, order 3, through 15 nodes, costs [15]
+PASS ordered arguments, order 3, through 19 nodes, costs [15, 19]
+PASS reversed arguments, order 3, through 19 nodes, costs []
+PASS higher identity, order 4, through 11 nodes, costs [3, 7, 11]
+PASS missing result, order 4, through 15 nodes, costs []
+PASS counter, order 3, through 18 nodes, costs [14, 18]
+PASS alternating, order 3, through 36 nodes, costs [22, 26, 30, 36]
+PASS synchronized, order 3, through 48 nodes, costs [34, 48]
+PASS shared counter, order 3, through 49 nodes, costs [43, 49]
+PASS marker too old, order 3, through 49 nodes, costs []
+PASS 3238 binary-alphabet types with 0-5 arrows, 42094 cost comparisons
+Order 0 through 13 nodes, 0 with a proof, 2 without
+Order 1 through 13 nodes, 2 with a proof, 122 without
+Order 2 through 13 nodes, 34 with a proof, 1206 without
+Order 3 through 13 nodes, 10 with a proof, 1318 without
+Order 4 through 13 nodes, 0 with a proof, 480 without
+Order 5 through 13 nodes, 0 with a proof, 64 without
+Only the stated finite ranges were tested.

@@ -22,7 +22,8 @@ MODULES = ("Core Basic Merge Sound Normalize Forest Fit Parts AF Minimal Tree "
            "SatDefs Sat Realize Assignment Interpret Incidence Generator Formula "
            "Loop Membership Tableau Clocked Reductions Classification Blocks "
            "Ascend BinderTest ChainBound Largest Slice SingleInner Alternating "
-           "Limit Beyond").split()
+           "Limit Beyond Layers Expose Cover Dickson Edges Heavy Pumping "
+           "Vectors Decode Stock Encode EncodingSize").split()
 SOURCES = [Path("Ticket", m + ".lean") for m in MODULES] + [Path("Ticket.lean")]
 PIN = "819816b2e0a3bf405af45ae5c7af2491d8f5bee6"
 VERSION = "4.33.1"
@@ -47,7 +48,7 @@ print("Output", out, flush=True)
 (out / "Ticket").mkdir()
 (out / "tmp").mkdir()
 env = os.environ.copy()
-env.update(LEAN_PATH=str(out), TMPDIR=str(out / "tmp"), LEAN_NUM_THREADS="2")
+env.update(LEAN_PATH=str(out), TMPDIR=str(out / "tmp"), LEAN_NUM_THREADS="1")
 for k in ("LEAN_SRC_PATH", "LEAN_SYSROOT"):
     env.pop(k, None)
 lean = shutil.which("lean")
@@ -94,7 +95,7 @@ for p in SOURCES:
 
 actual = run([*flags, "Audit.lean"], log="axioms.txt")
 compare("axioms", actual)
-require(actual.count("'Ticket.") == 153, "Incomplete axiom inventory")
+require(actual.count("'Ticket.") == 188, "Incomplete axiom inventory")
 for line in actual.splitlines():
     if "[" in line:
         require(set(line.split("[")[1].rstrip("]").split(", ")) <=
