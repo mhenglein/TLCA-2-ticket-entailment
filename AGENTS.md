@@ -65,3 +65,13 @@ Apply these requirements to every paper, technical companion and appendix.
   Verify the remote commit, tree, public links and asset bytes. Recheck
   branches and unresolved issues. Preserve unmerged work and genuine questions.
   Record the revision, checks and remaining gaps.
+
+## Branch hygiene
+
+After integration into `main`, verify that the worker branch's HEAD is merged
+(or its commits are fully incorporated), then delete the remote branch
+immediately (`git push origin --delete <branch>`, or let GitHub delete it on PR
+merge). When a stacked chain of branches is integrated or superseded by a newer
+tip, retire the intermediate branches too so remote branch counts stay small.
+Never delete a branch with unmerged commits or an active, unreleased owner
+claim unless its contents have been explicitly archived or superseded.
