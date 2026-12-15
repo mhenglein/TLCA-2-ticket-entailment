@@ -9,4 +9,6 @@ PASS 2 main readers sharing two records at k=2
 PASS 6 main readers sharing two records at k=3
 PASS 12 main readers sharing two records at k=4
 PASS 4 one-pair leaves splitting two records at k=2
+PASS different readers in a recursive grammar with a private push and pop
 PASS 9000 direct and derivative support comparisons, including all use masks
+PASS 399 replication and 755 chain requests on 100 recursive grammars

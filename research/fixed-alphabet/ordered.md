@@ -10,9 +10,14 @@ blocks an intended use of that script for nested loops. A separate
 construction forces exponentially many readers to see the same
 word. We give EXPTIME upper bounds for scripts without a cycle
 through a fork, scripts with identical supports at each fork,
-and the proposed recursive synchronization with arbitrary linear
-readers, including different readers at different leaves. The remaining question includes ordered scripts with arbitrary
-recursive sharing of parts of a stack.
+and the proposed synchronization with recursive forks before the
+linear pair readers, including different readers at different leaves.
+By deterministic time hierarchy these bounds exclude 2-EXPTIME
+hardness under polynomial-time many-one reductions for the respective
+problems. Identical fork supports are an extra condition, so that
+bound alone would only apply to a compilation with a proof that
+the condition can be imposed. The fixed-alphabet question remains
+open, including arbitrary recursive sharing of parts of a stack.
 
 ## Script and directions
 
@@ -35,20 +40,26 @@ arguments in order. They can be expanded using private states for
 the successive left-associated prefixes. The input has order at
 most three, with equality for a push.
 
-Use [exact normal supports](../../Ticket/Core.lean) in long form.
+Use [exact normal supports](../../Ticket/Core.lean) in long form
+and a common length of at least one bit for all control words.
 The fresh state bits cannot be used in any stack or delimiter argument
 since all those arguments are variables of their own types. By
 induction through child calls, the bits fill precisely the trailing
-slots of their own head in order. Their erasure leaves all comparisons
-on the other arguments unchanged. All state calls use D since every
-leaf does. It is newer than every head and older than every stack
-position. This ensures the comparisons at push and go, even when
-the child uses only local stack positions. Every listed head must
-occur at least once.
+slots of their own head in order. Indeed the children use only
+their own fresh bits, so all the current binders must occur in the
+equally many trailing slots, in nondecreasing order. This forces the
+chosen head to have the required control. Erasure leaves all comparisons
+on the other arguments unchanged. Conversely the bits can always
+be added locally as the newest positions.
+
+All state calls use D since every leaf does. It is newer than every
+head and older than every stack position. This ensures the comparisons
+at push and go, even when the child uses only local stack positions.
+Every listed head must occur at least once.
 
 ## An exact stack without forks
 
-Give each symbol a distinct word of the same width h. Require adjacent
+Give each symbol a distinct nonempty word of the same width h. Require adjacent
 letters to differ even across the boundary of any two words. For
 example, encode a fixed-width binary index by writing A followed
 by B or C for each bit. The resulting script needs seven atoms
@@ -99,8 +110,7 @@ Each reader uses pops of a,C pairs with the continuation first,
 then stops. No other head consumes data or C.
 
 In reverse call order, each reader uses strictly increasing positions
-across all its pairs.
-In fact the last letter of a pair differs from the first letter of
+across all its pairs. The last letter of a pair differs from the first of
 every pair. With m records, a reader can therefore take at most m
 pairs. All km distinct C positions must occur. Hence every reader
 uses m pairs and every data position. Its C for each data position
@@ -130,9 +140,19 @@ are visited and all heads used. The minimum is
 Indeed k times each binomial coefficient choose(k−1,t) divides N.
 In the factorial quotient k!/(t!(k−1−t)!), each prime-power floor
 difference is at most one since the denominator indices sum to k−1.
-The prime valuation therefore fits in N. Taking the largest coefficient
-gives the bound. The printed type uses six atoms and O(k² log(k+1))
-bits.
+The prime valuation therefore fits in N. The largest coefficient
+is at least 2^(k−1)/k, which gives the bound.
+
+For the upper estimate write N(k) for this lcm. Then
+
+    N(k) divides N(⌈k/2⌉) choose(k,⌊k/2⌋).
+
+Any prime power between ⌈k/2⌉ exclusive and k inclusive adds one
+to the binomial valuation by the factorial formula. The central
+coefficient is at most 4^⌊k/2⌋, by summing the row and using the
+two equal central terms when k is odd. Induction from k = 1 gives
+N(k) ≤ 4^k. The printed type uses at most six atoms and
+O(k² log(k+1)) bits with fixed short names.
 
 A fresh private output U may be introduced just before A in every
 record. Add a first exit argument that alone can consume U and cannot
@@ -140,8 +160,9 @@ use A or C. It must cover all m distinct U positions. The last U
 precedes the last A, so the application order permits the test.
 For example, with the [positive capacity call](capacity.md#construction)
 G(o,U), disjoint auxiliary atoms and a common enumeration of states,
-the resulting threshold is N ≤ B(o). This gives a singly exponential
-minimum. It is consistent with the [bound for periodic contexts](capacity.md#a-restriction-on-a-proposed-dual).
+the resulting threshold is N ≤ B(o). In the positive case the
+minimum record count is singly exponential in k. It is consistent with the
+[bound for periodic contexts](capacity.md#a-restriction-on-a-proposed-dual).
 The upper bounds below concern the stated script heads alone.
 
 ## Exponentially many synchronized readers
@@ -189,12 +210,13 @@ Only polynomially many heads are needed to specify N copies of a
 given reader. Start with its control as level zero. Each higher
 level has a single fork into two calls of the preceding level.
 Use one exit argument at each set bit of N. All these fork heads
-are visited. The bit length of N is O(k log(k+1)) by N ≤ k!.
+are visited. Compute N by successive gcds using O(k)-bit integers.
 The auxiliary reader heads are all used since every record has
 N ≥ i pulses. The extra-pulse loop is used as N ≥ 2. As always
 the writer and main reader choices must cover their listed heads.
 All powers of k in the types are printed explicitly. For a single
-data letter this construction uses ten atoms.
+data letter and no private computations this construction uses
+at most ten atoms.
 
 ### Limits on the roles of the copies
 
@@ -234,6 +256,9 @@ words and arbitrary interleaving of push and pop.
 1. No directed cycle of the control graph traverses a fork edge.
    This is a restriction on actual scripts, and includes the fixed
    tree of N main readers with linear private computations above.
+   It also permits private pushes along the branching paths and
+   different instructions at different fork levels, provided the
+   restriction on cycles holds.
 2. At every fork require the two children to use exactly the same
    exterior stack positions. This is an additional semantic condition.
    In this case forks may be recursive.
@@ -246,7 +271,13 @@ each chain and count the original head once. These changes are for
 the calculation after erasing the state bits.
 
 At a state use words of exact exterior stack support, newest position
-first. A proof using a given support word embeds at any corresponding
+first. A push inserts its new first position, which must occur.
+A pop of a requires first position a. The continuation uses either
+the whole support word or the suffix after that first position.
+This is because the argument must be the newest used position and
+only it can be supplied outside the continuation.
+
+A proof using a given support word embeds at any corresponding
 sublist of a larger stack. Record the set of heads used by a bit mask.
 The delimiter D is implicit. For an ordinary fork the two child words
 are sublists covering the parent word, with overlap permitted. If
@@ -307,8 +338,9 @@ the union of masks. For completeness retain per state a representative
 subproof and one subproof witnessing each head present in their union.
 Thus clipping each coordinate at H+1 for H heads preserves a choice
 of residual subproofs with the same total mask. The proof-size
-induction works with these retained subproofs at every step. This
-argument uses the extra condition in case 2.
+induction works with these retained subproofs at every step. The
+extra condition matters for completeness. With different sublists
+one of the omitted calls might be the only one covering some position.
 
 Both tables use vectors and masks of polynomial bit length. For a
 push with many open calls use a local table processing one occurrence
@@ -516,8 +548,9 @@ children to one reader launch. This reader uses the event's endpoint
 e as its last selected position, or reads no pair when e = 0.
 Each fork on the path contributes a pending left child. These
 children become child events, each with endpoint at most e.
-Conversely such events expand to a legal grammar tree. Only the maximum at each fork matters.
-Different pending children need no comparison with one another. An event can have many children.
+Conversely such events expand to a legal grammar tree. Only the
+maximum at each fork matters. Different pending children need no
+comparison with one another. An event can have many children.
 
 For a type u, if a reader can finish at one positive endpoint, it
 can finish at any later C. Move only the last C in chronological
@@ -747,9 +780,30 @@ leaf cap
 Its bit length is polynomial. Apply the ordinary ordered table
 to obtain the EXPTIME bound.
 
+### Arbitrary regular words with one final letter for pairs
+
+The argument also applies to an ordinary finite-state writer of
+arbitrary words over data letters and C. Let each edge push one
+letter. Drop the pulses and auxiliary readers. At exit launch one
+recursive grammar of the same form, with linear readers still
+taking a,C pairs. There need be no bound on consecutive C positions
+and no alternation condition on the writer.
+
+Indeed use single positions instead of record boundaries. Reader
+availability still grows among the C positions. All event and
+flag arguments apply unchanged. Protect the selected positions of
+the earliest witnesses and the kept endpoints. The same boundary
+count bounds the length of the word by L. An empty word already
+satisfies this bound. In the tree estimate there are at most L
+positions to cover and at most L+1 endpoints. The same table with
+the resulting leaf cap gives an EXPTIME bound. This covers writers
+whose output need not be periodic or have bounded periods.
+
 The proof uses the separation of branching from subsequent scanning.
-In particular it gives no general bound for recursive forks interleaved
-with reads of a partially shared stack. Nor does the exact-copy
+It allows private pushes inside the linear readers. It gives no
+general bound for private pushes inside the recursive grammar or
+for recursive forks interleaved with reads of a partially shared
+stack. Nor does the exact-copy
 condition in the earlier table implement a second stack operation
 that restores a saved stack after a subcomputation.
 
@@ -763,11 +817,26 @@ and pops through six transitions over AB and AC. It uses the
 [normal-term checker](../../scripts/check_fixed_alphabet.py) for the
 disjoint fork, five cyclic examples, three two-record examples with
 the prescribed number of main readers and the recursive counterexample.
+A further recursive example has three readers. They read the first
+record, both records and the second record respectively. The middle
+reader pushes and pops a private letter between its reads.
 
 It also compares the untruncated ordered table with direct recursion
 on supports. The 9,000 comparisons use 300 acyclic graphs of five
 states with two rules per state, all binary words of length at most
 three and both fork semantics. They compare the entire set of possible
-head masks. These finite checks omit go edges in the random graphs.
-They do not verify the bounds on recursive proofs, the complexity
-estimates or the quantified statements.
+head masks. These tests omit go edges in the acyclic graphs.
+
+On 100 recursive grammars the script tests the extra-reader and
+chain arguments separately. The models have three controls, three
+reader types and three positive endpoints with monotone sets of
+available types. They allow empty readers independently. For each
+tested source or chain, request one copy of every indicated pair
+of reader type and endpoint simultaneously. Check by direct binary
+grammar closure that a context exists with all these pairs and
+exactly one hole for the continuation. This checks 399 replication
+and 755 chain requests. It ignores head masks and does not test
+unbounded multiplicities or record deletion.
+
+These finite checks do not verify the bounds on recursive proofs,
+the complexity estimates or the quantified statements.

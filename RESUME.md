@@ -1,19 +1,13 @@
-# Test repeated letters on acyclic operation graphs
+# Check ordered stacks and synchronized readers
 
-15 December 2026 · [Issue 2](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/2) · [Source](research/fixed-alphabet/copies.md)
+15 December 2026 · [Issue 2](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/2) · [Source](research/fixed-alphabet/ordered.md)
 
-Main reference [c16fde3](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/c16fde31644bd29965215210dfadf14b789e0ed0) at `c16fde31644bd29965215210dfadf14b789e0ed0`. Extends [the previous draft](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/e5409bb8013f42def214e978928363bce44517c2). Research tracked through `db86778a0bb83dab3daa6d448a7f00e27fad58a9`.
+Main reference [c16fde3](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/c16fde31644bd29965215210dfadf14b789e0ed0) at `c16fde31644bd29965215210dfadf14b789e0ed0`. This extends [the earlier draft](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/36c37ed2207f64a38c96bfb9cea50ce7a7066ecf) with research through `e6ae37bb8a4efb6a3498f09a38477995f0863548`.
 
-The proposed order-three upper bound now allows repeated letters in the restricted four-type argument when the operation graphs are acyclic. The paths, three, clock, gaps and waiting transcripts matched. The extension is under review. The earlier Lean checks do not cover the complexity argument.
-
-## Additional work in progress
-
-The [ordered reading argument](research/fixed-alphabet/ordered.md) and its [finite controls](research/fixed-alphabet/ordered.txt) were preserved separately from the last committed worker revision. The transcript matched, including 1,384 scripts and 9,000 support comparisons. Independent review is pending. The finite tests do not establish the recursion bounds or a complexity theorem.
+The committed draft extends the earlier ordered reading checkpoint. The finite transcript matched, including 9,000 support comparisons plus 399 replication and 755 chain requests on 100 recursive grammars. The proposed EXPTIME bounds apply to restricted scripts. The paper argument awaits independent review. No new Lean result.
 
 ## Next test
 
-In cyclic histories test the case where a slot must return to a specific type. Check that a payment leaves the required return path available.
+Check whether spending a slot preserves a required return to the same type in cyclic histories. Arbitrary recursive sharing and fixed-alphabet hardness remain open.
 
-Can a bounded supply of persistent workers handle a service path that returns to the same type? Both the unrestricted four-type case and fixed-alphabet hardness remain open.
-
-Keep this resumption note off main. Use the current main revision when reviewing any further result.
+Keep this resumption note off main and review further results separately.

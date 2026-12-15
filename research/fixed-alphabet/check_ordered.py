@@ -2,7 +2,8 @@
 """Small checks for ordered.md. Run with python3 -B from the repository root.
 
 These compare position assignments with stack executions, check supplied
-closed terms, and compare derivatives with direct supports on finite graphs.
+closed terms, compare derivatives with direct supports on finite graphs, and test
+requests for extra leaves in tiny recursive grammars.
 They do not verify the unbounded arguments or search all normal proofs.
 """
 from functools import lru_cache
@@ -143,19 +144,44 @@ def simple(k):
     print(f"PASS {k} cyclic readers at {n} records")
 
 
-def nested(k, recursive=False):
+def nested(k, recursive=False, mixed=False):
     n = lcm(*range(1, k+1))
     records = 2
     # In the recursive example each leaf can read just one pair.
-    main = ["tree", "done"] if recursive else list(range(n.bit_length()))
+    if mixed:
+        require(k == 2 and not recursive)
+        main = ["tree", "loop", "first", "both", "push", "pop", "second", "done"]
+    else:
+        main = ["tree", "done"] if recursive else list(range(n.bit_length()))
+    data = "AF" if mixed else "AA"
     t = Terms(["W", "V"] + main + cycles(k))
     pulse = arrow("C", "X", *("B"*k), t.state("V"))
-    t.head("begin", "W", arrow("A", "Y", *("E"*k), pulse))
+    for letter in sorted(set(data)):
+        t.head("begin"+letter, "W", arrow(letter, "Y", *("E"*k), pulse))
     t.head("more", "V", pulse)
     t.head("again", "V", t.state("W"))
     next_slot = 0
 
-    if recursive:
+    if mixed:
+        # Leaves read the first, both, and second records. The middle
+        # reader processes a private position between its two pairs.
+        t.head("split", "tree", t.state("loop"), t.state("second"))
+        t.head("repeat", "loop", t.state("loop"), t.state("both"))
+        t.head("start", "loop", t.state("first"))
+        t.head("A", "first", t.state("done"), "A", "C")
+        t.head("both", "both", t.state("push"), "F", "C")
+        t.head("push", "push", arrow("Z", t.state("pop")))
+        t.head("pop", "pop", t.state("first"), "Z")
+        t.head("F", "second", t.state("done"), "F", "C")
+        t.head("halt", "done", "D")
+        left = t.call("start", t.call("A", t.call("halt", "delim"), "a0", "c0/0"))
+        sub = t.call("A", t.call("halt", "delim"), "a0", "c0/1")
+        private = t.call("push", bind([("z", "Z")], t.call("pop", sub, "z")))
+        middle = t.call("both", private, "a1", "c1/0")
+        right = t.call("F", t.call("halt", "delim"), "a1", "c1/1")
+        proof = t.call("split", t.call("repeat", left, middle), right)
+        roots, trees = ["tree"], [proof]
+    elif recursive:
         t.head("split", "tree", t.state("tree"), t.state("tree"))
         t.head("take", "tree", t.state("done"), "A", "C")
         t.head("halt", "done", "D")
@@ -196,13 +222,15 @@ def nested(k, recursive=False):
             if j:
                 body = t.call("more", bind(chunk, body))
             else:
-                header = [(f"a{b}", "A"), (f"y{b}", "Y")]
+                header = [(f"a{b}", data[b]), (f"y{b}", "Y")]
                 header.extend((f"e{b}/{i}", "E") for i in range(1, k+1))
-                body = t.call("begin", bind(header + chunk, body))
+                body = t.call("begin"+data[b], bind(header + chunk, body))
         if b:
             body = t.call("again", body)
     t.verify("W", body)
-    if recursive:
+    if mixed:
+        print("PASS different readers in a recursive grammar with a private push and pop")
+    elif recursive:
         print(f"PASS {2*n} one-pair leaves splitting two records at k={k}")
     else:
         print(f"PASS {n} main readers sharing two records at k={k}")
@@ -298,6 +326,150 @@ def table_tests():
     print("PASS 9000 direct and derivative support comparisons, including all use masks")
 
 
+def event_tests():
+    """Check simultaneous leaf requests by direct finite-tree closure.
+
+    A reader role may finish at zero and/or at C positions from some
+    threshold onward. Each requested (role, endpoint) has its own bit.
+    Keep exactly one distinguished hole of fixed control and endpoint,
+    so success witnesses a context into which that subtree can be put.
+    This checks existence of small sets of simultaneous requests. It
+    does not test arbitrary multiplicities, deletion, or head masks.
+    """
+    rng = Random(73)
+    controls = range(3)
+    endpoints = range(4)
+    roles = range(3)
+    replicas, bridges = 0, 0
+
+    def bit(u, e):
+        return 1 << (4*u+e)
+
+    def closure(edges):
+        rows = {p: edges[p] | {p} for p in controls}
+        for q in controls:
+            for p in controls:
+                if q in rows[p]:
+                    rows[p].update(rows[q])
+        return rows
+
+    for _ in range(100):
+        thresholds = [rng.randint(1, 4) for u in roles]
+        available = [{u for u in roles if rng.randrange(2)}]
+        available += [{u for u in roles if thresholds[u] <= e} for e in (1, 2, 3)]
+        launches = {p: {rng.choice(roles)} if rng.randrange(4) else set()
+                    for p in controls}
+        go = {p: {rng.choice(controls)} if rng.randrange(2) else set()
+              for p in controls}
+        forks = {p: {(rng.choice(controls), rng.choice(controls))
+                     for _ in range(rng.randint(1, 2))} for p in controls}
+
+        @lru_cache(None)
+        def direct(hole=None):
+            # Binary grammar, no events. Maximal use sets suffice as
+            # all further tests are monotone in the requested bits.
+            table = {(p, e, h): set() for p in controls for e in endpoints for h in (0, 1)}
+            if hole:
+                table[(*hole, 1)].add(0)
+            for p in controls:
+                for e in endpoints:
+                    table[p, e, 0].update(bit(u, e) for u in launches[p] & available[e])
+            changed = True
+            while changed:
+                changed = False
+                for (p, e, h), old in table.items():
+                    new = old.copy()
+                    for q in go[p]:
+                        new.update(table[q, e, h])
+                    for q, r in forks[p]:
+                        for a in range(e+1):
+                            for m in range(h+1):
+                                new.update(x | y for x in table[q, a, m]
+                                           for y in table[r, e, h-m])
+                    if new != old:
+                        new = {x for x in new if not any(x != y and x | y == y for y in new)}
+                        if new != old:
+                            table[p, e, h] = new
+                            changed = True
+            return table
+
+        def meets(p, e, hole, wanted):
+            return any(m & wanted == wanted for m in direct(hole)[p, e, 1])
+
+        possible = direct()
+        offers, paths, right = [], [], []
+        for e in endpoints:
+            free = {p for p in controls if any(possible[p, a, 0] for a in range(e+1))}
+            # A rightward path launches u with a multiset of pending
+            # children. Two per control distinguish two different slots.
+            current = {p: {(u, ()) for u in launches[p] & available[e]}
+                       for p in controls}
+            changed = True
+            while changed:
+                changed = False
+                for p in controls:
+                    add = set()
+                    for r in go[p]:
+                        add.update(current[r])
+                    for q, r in forks[p]:
+                        if q in free:
+                            for u, children in current[r]:
+                                items = children
+                                if items.count(q) < 2:
+                                    items = tuple(sorted(items+(q,)))
+                                add.add((u, items))
+                    if add - current[p]:
+                        current[p].update(add)
+                        changed = True
+            for p in controls:
+                require(bool(current[p]) == bool(possible[p, e, 0]))
+            offers.append(current)
+            paths.append(closure({p: {q for u, children in current[p] for q in children}
+                                  for p in controls}))
+            right.append(closure({p: go[p] | {r for q, r in forks[p] if q in free}
+                                  for p in controls}))
+
+        for end in (1, 2, 3):
+            start = min(e for e in range(1, end+1) if available[e] == available[end])
+            for p in controls:
+                if not offers[end][p]:
+                    continue
+                component = {q for q in paths[end][p] if p in paths[end][q]}
+                # Rightward repetition returning to p, or a second
+                # pending child through which one can return to p.
+                sources = {q for q, r in forks[p]
+                           if p in right[end][r]
+                           and any(possible[q, e, 0] for e in range(end+1))}
+                for u, children in offers[end][p]:
+                    for i, q in enumerate(children):
+                        if any(j != i and v in component for j, v in enumerate(children)):
+                            sources.add(q)
+                wanted = 0
+                for r in sources:
+                    for q in paths[end][r]:
+                        for e in range(1, end+1):
+                            for u, _ in offers[e][q]:
+                                wanted |= bit(u, e)
+                if wanted:
+                    require(meets(p, end, (p, end), wanted))
+                    replicas += 1
+                # Test the whole interval, with an endpoint at its
+                # lower boundary reserved for the continuation.
+                wanted = 0
+                for q in component:
+                    for e in range(start, end+1):
+                        for u, children in offers[e][q]:
+                            if component.intersection(children):
+                                wanted |= bit(u, e)
+                if wanted:
+                    for bottom in component:
+                        require(any(meets(p, e, (bottom, start), wanted)
+                                    for e in range(start, end+1)))
+                        bridges += 1
+    require(replicas and bridges)
+    print(f"PASS {replicas} replication and {bridges} chain requests on 100 recursive grammars")
+
+
 if __name__ == "__main__":
     sys.setrecursionlimit(5000)
     stack_tests()
@@ -307,4 +479,6 @@ if __name__ == "__main__":
     for size in range(2, 5):
         nested(size)
     nested(2, recursive=True)
+    nested(2, mixed=True)
     table_tests()
+    event_tests()
