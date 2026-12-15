@@ -28,8 +28,8 @@ in the destination set cause no obstruction.
 Use q controls and the permissions of the path proof. Write
 D(a,t,S) if the uniform menu at letter a with destination set S
 offers a zero-output projection on t. Thus it is possible to pay
-one a edge with one t. The right of a relation below is a singleton
-output, available with the same source. Assume the following.
+one a edge with one t. A singleton output, when
+mentioned, uses the same source as the zero projection. Assume the following.
 
 1. These zero and singleton menus persist under enlargement of S.
    Every operation used in the path has its zero and singleton
@@ -155,9 +155,11 @@ the rest of the path to be executable simultaneously with it.
 At e apply the preceding chain argument to the prospective paying
 source. Either it gives an extra optional letter for the entire
 remaining path, handled by induction, or the remaining path after
-e has the easy block estimate. Keep e in the latter case with its
-original operations, using it also to transfer copies down the
-chain. In either case the relaxed shortening uses at most h edges.
+e has the easy block estimate. In the latter case keep e with its original
+operations in the provisional shortening. In replay retain only
+its traced operations, including one for the compulsory service
+if otherwise absent. Use the same e to transfer additional copies
+down the chain. In either case the relaxed shortening uses at most h edges.
 Trace it back to the input of e. At most m+h inputs are needed.
 Only the new relaxations need to be paid by the reserves.
 
@@ -230,7 +232,9 @@ use the following two insertions.
 1. For each inserted row store one **actual output support** and
    the truncated counts described below. Allow the zero request
    and any singleton from this support at the same control over
-   the support itself. Retain the usual enlargement rule.
+   the support itself. Trigger all these singleton insertions even
+   if the zero row at that support already exists. Retain the usual
+   enlargement rule.
 2. If a neutral zero request at (a,t) is certified over S and
    for every u in S ∖ T a neutral zero request at (a,u) is
    certified over T, insert the former zero request over T.
@@ -329,7 +333,10 @@ arguments apply regardless of which child was marked, by reserving
 its selection as in the period test. A period uses at most three
 letters and its weight estimate still has polynomial bit length.
 Use the same graph test and answer its finite demands by the
-augmented table. This gives the proposed EXPTIME bound for
+augmented table. The auxiliary support and grafting insertions
+supply no graph edges. Only the original one-step justifications
+and strict strengthening give those edges. This gives the proposed
+EXPTIME bound for
 infinitude and by complement for finiteness on valid inputs.
 The arguments apply at order exactly three and at order at most
 three.
@@ -340,4 +347,27 @@ At four inner types the chain may leave two ordinary compulsory
 letters in many blocks. A second reserve may have to follow the
 same chain as the first. It is not justified to count two coinciding
 payments as removing two different letters. The general question of
-hardness on some fixed alphabet remains open.
+hardness on some fixed alphabet remains open. See the
+[example of converging payment options](merging.md).
+
+## Internal review
+
+One independent Codex reader checked the path argument, in particular
+the transfer chain, the terminal exceptional block and the activation
+charge. Another independently checked the grafting and truncated
+counts against the layer and decision rules. The clarifications on
+tracing the retained first edge and extracting all singleton facts
+reflect their comments. This is a paper draft without external review.
+The [Lean interface check](paths.md#scope-of-the-lean-check) covers
+the control restriction and proof costs only.
+
+Run `python3 -B research/fixed-alphabet/check_three.py` from the root
+and compare with [three.txt](three.txt). With three slot types and
+three letters the script enumerates nested sets up to relabelling,
+crossing labels and thresholds for the zero menu satisfying the
+displayed monotonicity and crossing conditions. It tries every
+choice of new type at each transfer. In 781,716 routes, including
+25,992 with three transfers, no route had more than one exceptional
+block. The script checks availability in these small tables. It
+does not test realization by layers, shortening of entire paths
+or any time bound.

@@ -1,0 +1,3 @@
+PASS 5340 signal words, 4439 shorter signatures, 4439 repeat visits
+PASS 1155 equal-record substitutions, 567 replacing extra inert credits
+PASS one renewable source accepts ABA and rejects AAB and BAA

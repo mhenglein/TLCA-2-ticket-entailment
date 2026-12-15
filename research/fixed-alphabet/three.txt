@@ -1,0 +1,4 @@
+PASS 172473 chains with crossing labels and threshold tables
+PASS 692400 activations requiring an initial transfer
+PASS 781716 routes, including 25992 with three transfers
+PASS 243072 routes with one exceptional block, none with more

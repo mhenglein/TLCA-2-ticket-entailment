@@ -102,3 +102,7 @@ This rules out counting each new activation as a permanently
 distinct optional letter through all older blocks. It does not
 rule out another shortening, nor does it require any minimum
 closed proof to follow the displayed sequence of controls.
+
+An independent internal reader checked the predecessor arrows,
+absence of the both rule and exact scope of this example. No
+external review has taken place.

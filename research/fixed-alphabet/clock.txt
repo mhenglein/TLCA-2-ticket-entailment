@@ -1,0 +1,5 @@
+PASS two order-three split proofs and two rejected early-position arguments
+PASS order-three generator proofs with 16 outputs at capacity 16 and 12 at 15
+PASS 77370 eligibility comparisons and 129345 linear support families
+PASS 20988 split support families with independent local positions
+PASS 85863 arithmetic checks of nested deletion profiles

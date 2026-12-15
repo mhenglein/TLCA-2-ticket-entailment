@@ -1,5 +1,8 @@
 # Compressing a period with few operation labels
 
+The [three-letter argument](three.md) builds on this note and
+extends its proposed upper bound to three inner binder types.
+
 Working argument for [issue 2](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/2),
 15 December 2026. Codex internal draft, with the order restriction
 checked separately in [Inner.lean](Inner.lean).

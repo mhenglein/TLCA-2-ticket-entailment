@@ -1,5 +1,8 @@
 # Shortening by compulsory letters
 
+The [three-letter argument](three.md) builds on this note and
+extends its proposed upper bound to three inner binder types.
+
 Research proof for [issue 2](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/2).
 15 December 2026. This draft by Codex concerns **provability**. It
 proposes a deterministic exponential-time algorithm at order at most

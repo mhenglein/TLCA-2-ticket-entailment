@@ -1,0 +1,6 @@
+PASS r=1 p=1 d=2 cost=220 height=43 T_counts=4,3
+PASS r=2 p=2 d=3 cost=1099 height=87 T_counts=8,7
+PASS r=3 p=4 d=4 cost=4892 height=169 T_counts=16,15
+PASS r=5 p=8 d=6 cost=47788 height=417 T_counts=64,63
+PASS r=3 p=11 d=7 cost=66398 height=350 T_counts=128,127
+PASS r=10 p=3 d=5 cost=31963 height=429 T_counts=32,31
