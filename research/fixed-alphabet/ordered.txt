@@ -1,0 +1,12 @@
+PASS 1384 scripts with equal push and pop counts through six transitions
+PASS a closed fork proof with disjoint stack supports
+PASS 1 cyclic readers at 1 records
+PASS 2 cyclic readers at 2 records
+PASS 3 cyclic readers at 6 records
+PASS 4 cyclic readers at 12 records
+PASS 5 cyclic readers at 60 records
+PASS 2 main readers sharing two records at k=2
+PASS 6 main readers sharing two records at k=3
+PASS 12 main readers sharing two records at k=4
+PASS 4 one-pair leaves splitting two records at k=2
+PASS 9000 direct and derivative support comparisons, including all use masks
