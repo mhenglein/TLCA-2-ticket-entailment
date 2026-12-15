@@ -1,0 +1,5 @@
+PASS 1364 equal-width binary state comparisons (widths 1..5)
+PASS reversed equal labels, missing binder and wrong root rejected
+PASS 30 same-coordinate positive terms at order 3
+PASS 662 mixed-code false positives at order 3 (nonempty binary words through length 4)
+PASS one order-one counter under an increment gives order 4
