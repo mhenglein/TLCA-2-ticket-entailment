@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "Cite this software and the exact revision you used. Cite the original mathematical results and their authors separately."
+title: "TLCA 2. Deciding implicational ticket entailment"
+type: software
+authors:
+  - name: "TLCA 2 project"
+repository-code: "https://github.com/mhenglein/TLCA-2-ticket-entailment"
+license: MIT
