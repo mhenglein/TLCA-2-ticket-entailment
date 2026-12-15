@@ -1,0 +1,3 @@
+PASS 2292 reserve replays, including deletion of the activating step
+PASS 363 schedules with delayed inputs, balanced payments and surplus
+PASS same-step reuse rejected

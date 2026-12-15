@@ -4,7 +4,7 @@
 Run python3 -B scripts/check_fixed_alphabet.py. No bounded search is used to
 claim nonexistence. See research/fixed-alphabet/coding.md for the arguments.
 """
-from itertools import product
+from itertools import count, permutations, product
 
 from check_layers import arrow, order
 
@@ -112,6 +112,98 @@ def fixture(i, j, *, mixed=True, wrong=False):
     return bind(outer, tree), target
 
 
+def branching_fixture(words):
+    """Build all d+1 branches, with one shared family of decrement paths."""
+    d = len(words)
+    coords = list(range(d))
+    j, i = next((j, i) for i in coords for j in range(i)
+                if set(words[j]) == set(words[i]))
+    # Two common states c and leaf, d splits, 2d² increments and
+    # d(2(d-1)-1) private states on the decrement paths.
+    size = 4 * d * d - 2 * d + 2
+    width = (size - 1).bit_length()
+    states, names = count(), count()
+    c, leaf = next(states), next(states)
+    rules = []
+
+    def state(q):
+        return arrow(*bits(q, width), "R")
+
+    def head(*types):
+        name = f"f{len(rules)}"
+        rules.append((name, arrow(*types)))
+        return name
+
+    def fresh(letters):
+        return [(f"x{next(names)}", t) for t in letters]
+
+    def node(q, f, *args):
+        params = fresh(bits(q, width))
+        return bind(params, apply(f, *args, *(x for x, _ in params)))
+
+    paths = []
+    for omitted in coords:
+        path = []
+        q = c
+        indices = [b for b in coords if b != omitted]
+        for b in indices:
+            u = next(states)
+            r = leaf if b == indices[-1] else next(states)
+            enter = head(*words[b], state(u), state(q))
+            loop = head(*words[b], state(u), state(u))
+            leave = head(*words[b], state(r), state(u))
+            path.append((b, q, u, enter, loop, leave))
+            q = r
+        paths.append(path)
+
+    branches = []
+    for omitted in [None] + coords:
+        main = omitted is None
+        sequence = (coords + coords[::-1] if main else
+                    [b for b in coords if b != omitted for _ in range(2)])
+        blocks = [[] for _ in coords]
+        packed = "m"
+        increments = []
+        start = q = next(states)
+        for pos, b in enumerate(sequence):
+            r = c if pos + 1 == len(sequence) else next(states)
+            f = head(arrow(*words[b], "D", state(r)), state(q))
+            letters = fresh(words[b])
+            marker = f"m{next(names)}"
+            blocks[b].append([x for x, _ in letters])
+            packed = apply("pack", packed, marker)
+            increments.append((q, f, letters + [(marker, "D")]))
+            q = r
+
+        tree = node(leaf, "stop", packed)
+        for b, q, u, enter, loop, leave in reversed(paths[i if main else omitted]):
+            old, new = blocks[b]
+            tree = node(u, leave, *new, tree)
+            if not main:
+                tree = node(u, loop, *old, tree)
+            elif b == j:
+                # The two j blocks bracket every binder of both i blocks.
+                for block in blocks[i]:
+                    for x, letter in zip(block, words[i]):
+                        at = words[j].index(letter)
+                        tree = node(u, loop, *old[:at], x, *new[at + 1:], tree)
+            tree = node(q, enter, *old, tree)
+        for q, f, params in reversed(increments):
+            tree = node(q, f, bind(params, tree))
+        branches.append((start, tree))
+
+    root, tree = branches.pop()
+    for left, subtree in reversed(branches):
+        q = next(states)
+        split = head(state(left), state(root), state(q))
+        root, tree = q, node(q, split, subtree, tree)
+    if next(states) != size or len(rules) != 5 * d * d - 2 * d:
+        raise AssertionError("wrong branching instance size")
+    outer = rules + [("stop", arrow("D", state(leaf))),
+                     ("pack", arrow("D", "D", "D")), ("m", "D")]
+    return bind(outer, tree), arrow(*(t for _, t in outer), state(root))
+
+
 def expect_failure(term, ty, reason):
     try:
         checked(term, ty)
@@ -166,6 +258,15 @@ def main():
             mixed += 1
     print(f"PASS {valid} same-coordinate positive terms at order 3")
     print(f"PASS {mixed} mixed-code false positives at order 3 (nonempty binary words through length 4)")
+    # Move the only colliding pair through every pair of positions at d=5.
+    cases = [("", "")] + list(product(("", "A", "AAA"), repeat=3))
+    cases += list(permutations(("", "A", "B", "AB", "BAAB")))
+    for assignment in cases:
+        term, target = branching_fixture(assignment)
+        checked(term, target)
+        if order(target) != 3:
+            raise AssertionError("wrong branching target order")
+    print(f"PASS {len(cases)} full d+1 branch false positives at order 3 (d=2,3,5)")
     higher = arrow(arrow(arrow(arrow("A", "B"), "D", "R"), "R"), "R")
     if order(higher) != 4:
         raise AssertionError("order increase missed")

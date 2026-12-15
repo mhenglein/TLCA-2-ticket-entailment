@@ -1,15 +1,13 @@
-# TLCA 2 · Research checkpoint
+# Test the two-letter complexity bound and the layer restriction
 
-15 December 2026 · [Main](https://github.com/mhenglein/TLCA-2-ticket-entailment/tree/c16fde31644bd29965215210dfadf14b789e0ed0) · [Issue 2](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/2)
+15 December 2026 · [Issue 2](https://github.com/mhenglein/TLCA-2-ticket-entailment/issues/2) · [Research note](research/fixed-alphabet/paths.md)
 
-This is a provisional research checkpoint. Keep the review notes on this branch. Integrate only reviewed changes into current main.
+Main reference [c16fde3](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/c16fde31644bd29965215210dfadf14b789e0ed0) at `c16fde31644bd29965215210dfadf14b789e0ed0`. This extends [the earlier draft](https://github.com/mhenglein/TLCA-2-ticket-entailment/commit/42c6b50443679ed9e7ce9572646fd982a4fa8758) with research tracked through `ed7e07e50eb0117cf796a61bd0c8cf42b1e0defc`.
 
-## [Test fixed-width encodings of ticket entailment](scripts/check_fixed_alphabet.py)
+The notes propose an EXPTIME upper bound for the binary order-three problem, including finiteness and infinitude in loops.md. Both finite control transcripts matched. The project rebuild, eight added axiom checks and module and fresh standalone replays passed for Inner.lean. These cover the layer restrictions only. The full complexity argument needs separate review.
 
-The finite checker transcript matched, including 1,364 binary state comparisons and 662 false positives under mixed codes. The [coding argument](research/fixed-alphabet/coding.md) is included for review. These examples only test specific encodings.
+## Next test
 
-## Next check
+Check whether a single optional label suffices to control the three-letter estimate in dimension.md. Hardness for a fixed alphabet remains open.
 
-Find a way to enforce the same coordinate across uses without increasing order. The fixed-alphabet hardness question remains open.
-
-Research checkout through `3f772f96dd643e57b7b346310b63f41173a49054`. Check current ownership before resuming.
+Keep draft notes off main. Integrate reviewed results separately.

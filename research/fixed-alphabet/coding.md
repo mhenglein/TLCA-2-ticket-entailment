@@ -53,7 +53,8 @@ Leave D and the d distinct T(i) unchanged. This uses at most d + 4 atoms.
 Each head has order at most two, and an increment still forces the
 whole type to have order exactly three. Enumerating the words and
 printing h domains per state occurrence takes polynomial time and
-O((number of rules + 1)(h + log₂(d+2))) bits with dense names.
+O((number of rules + 1)(h + log₂(d+2))) bits. Give X, Y, R and D
+the first four identifiers, then number the counters densely.
 
 Provability is preserved by substitution in the four schemes and
 modus ponens. For reflection, use closed normal proofs with exact
@@ -85,7 +86,8 @@ state type. Each remaining argument has exactly the original non-bit
 support, with the same relative order. At each retained application
 the function prefix and argument used no exterior bits even before
 erasure. The same ordered cover therefore works. This gives a normal
-proof at the original type, so [BV.decode](../../Ticket/Decode.lean)
+proof at the original type, so [NF.sound](../../Ticket/Sound.lean) followed by
+[BV.decode](../../Ticket/Decode.lean)
 recovers a comprehensive run.
 
 On this family the same equivalence holds for infinitude. In a yes
@@ -145,7 +147,7 @@ the intermediate states below are fresh. All branches start at zero.
 
 No run can finish the main branch because whichever path is chosen
 leaves its omitted coordinate positive. This holds without the rule
-coverage requirement. The system has O(d²) rules.
+coverage requirement. The system has 5d² − 2d rules.
 
 Now choose any words for this instance. Two coordinates j < i
 have the same set of letters. In the main branch the j blocks enclose
@@ -174,7 +176,14 @@ Run `python3 -B scripts/check_fixed_alphabet.py` and compare with
 types and exact supports for explicit normal terms. It checks binary
 state comparisons, three invalid terms, positive runs and all distinct
 nonempty binary word pairs of lengths at most four satisfying the
-inclusion condition in the five-state example. The source impossibility
-follows from the missing decrement, independently of the finite tests.
+inclusion condition in the five-state example. It also builds 148
+complete branching witnesses with d = 2, 3, 5, including all permutations
+of the five words ε, A, B, AB, BAAB. The source impossibility follows
+from the missing decrement, independently of the finite tests.
+
+Two internal Codex readers reviewed the state and counter arguments,
+one also comparing the statements with the Lean declarations. Both
+identified the need to specify the short identifiers in the bit bound.
+The bound above incorporates that correction.
 Run `python3 scripts/verify.py` for the unchanged Lean base. Its scope
 does not include this note.
