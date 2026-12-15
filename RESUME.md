@@ -6,10 +6,10 @@ This is a provisional research checkpoint. Keep the review notes on this branch.
 
 ## [Test fixed-width encodings of ticket entailment](scripts/check_fixed_alphabet.py)
 
-The finite checker transcript matched, including 1,364 binary state comparisons and 662 false positives under mixed codes. The referenced explanatory note is still being written. These examples only test specific encodings.
+The finite checker transcript matched, including 1,364 binary state comparisons and 662 false positives under mixed codes. The [coding argument](research/fixed-alphabet/coding.md) is included for review. These examples only test specific encodings.
 
 ## Next check
 
 Find a way to enforce the same coordinate across uses without increasing order. The fixed-alphabet hardness question remains open.
 
-Research checkout through `c16fde31644bd29965215210dfadf14b789e0ed0`. Additional in-progress files captured here include `checks/fixed-alphabet.txt`, `scripts/check_fixed_alphabet.py`. Recheck the issue for current ownership before resuming.
+Research checkout through `3f772f96dd643e57b7b346310b63f41173a49054`. Check current ownership before resuming.
